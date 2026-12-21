@@ -1,0 +1,6 @@
+/* Bigger touch targets and tighter margins on phones and tablets */
+.is-mobile .nav-file-title,
+.is-mobile .nav-folder-title { padding-top: 8px; padding-bottom: 8px; }
+.is-mobile .markdown-source-view.mod-cm6 .cm-content,
+.is-mobile .markdown-preview-view { padding-left: 12px; padding-right: 12px; }
+.is-mobile input[type="checkbox"] { width: 20px; height: 20px; }

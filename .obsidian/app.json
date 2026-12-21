@@ -1,0 +1,22 @@
+{
+  "attachmentFolderPath": "Attachments",
+  "newFileLocation": "folder",
+  "newFileFolderPath": "00-Inbox",
+  "alwaysUpdateLinks": true,
+  "useMarkdownLinks": false,
+  "showLineNumber": false,
+  "readableLineLength": true,
+  "spellcheck": true,
+  "mobileToolbarCommands": [
+    "editor:insert-wikilink",
+    "editor:toggle-checklist-status",
+    "editor:toggle-bold",
+    "editor:insert-tag",
+    "daily-notes",
+    "insert-template",
+    "editor:attach-file",
+    "editor:undo",
+    "editor:redo"
+  ],
+  "mobilePullAction": "daily-notes"
+}

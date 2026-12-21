@@ -1,0 +1,7 @@
+# Per-device Obsidian state: keep it off Git so phones and desktops don't fight
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/workspaces.json
+.obsidian/cache
+.trash/
+.DS_Store
