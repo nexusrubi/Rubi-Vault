@@ -21,7 +21,7 @@ import { Graph, allTags, buildGraph, localGraph } from './src/graph';
 import { Markdown, splitFrontmatter } from './src/Markdown';
 import * as I from './src/icons';
 import { Designer } from './src/DesignerSheet';
-import { Look, arrange, loadLook, saveLook } from './src/look';
+import { Look, arrange, formation, loadLook, saveLook } from './src/look';
 import { C } from './src/theme';
 import {
   NOTE_TEMPLATE,
@@ -454,6 +454,7 @@ function GraphScreen(p: {
           onOpen={p.onOpen}
           look={look}
           inset={62}
+          formed={formation(graph.nodes.length)}
           covered={panel === 'designer' ? covered : 0}
           onTapEmpty={() => (panel ? setPanel(null) : setBare(!bare))}
         />
@@ -464,7 +465,11 @@ function GraphScreen(p: {
             <View style={s.pill}>
               <IconBtn icon={I.PanelLeft} onPress={p.nav.onSidebar} label="Open sidebar" />
             </View>
-            <View style={s.flex} pointerEvents="none" />
+            <View style={[s.flex, s.graphInfo]} pointerEvents="none">
+              <Text style={s.count}>
+                {graph.nodes.length} {graph.nodes.length === 1 ? 'note' : 'notes'} · galaxy {Math.round(formation(graph.nodes.length) * 100)}% formed
+              </Text>
+            </View>
             <View style={s.pill}>
             <IconBtn
               icon={I.Sparkles}
@@ -811,7 +816,7 @@ function NoteScreen(p: {
           <Text style={s.sectionLabel}>LOCAL GRAPH</Text>
           {local.nodes.length > 1 ? (
             <View style={s.localGraph}>
-              <Galaxy graph={local} width={width - 42} height={360} focus={p.path} />
+              <Galaxy formed={formation(p.vault.notes.length)} graph={local} width={width - 42} height={360} focus={p.path} />
             </View>
           ) : (
             <Text style={s.muted}>No links yet. Type [[ ]] to connect this note.</Text>
@@ -931,6 +936,7 @@ const s = StyleSheet.create({
   vaultFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, height: 48, borderTopWidth: 1, borderTopColor: C.line },
   vaultName: { color: C.text, fontSize: 15, fontWeight: '600' },
 
+  graphInfo: { alignItems: 'center', justifyContent: 'center' },
   graphTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', gap: 4, padding: 8 },
   barFloating: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', borderTopWidth: 0 },
   pill: { flexDirection: 'row', gap: 4, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.6)' },

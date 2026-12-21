@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, View } from 'react-native';
 import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
-import { Space } from './Space';
+import { SQUASH, Space, TILT } from './Space';
 import { GNode, Graph, Velocity, bounds, step } from './graph';
-import { DEFAULT_LOOK, Look, styleNodes } from './look';
+import { DEFAULT_LOOK, Look, noteStars, styleNodes } from './look';
 
 type Props = {
   graph: Graph;
@@ -19,7 +19,11 @@ type Props = {
   /** Height of a panel covering the bottom; the graph moves up into the free part. */
   covered?: number;
   onTapEmpty?: () => void;
+  /** How finished the galaxy looks, 0 to 1 (see formation in look.ts). */
+  formed: number;
 };
+
+const TURN = (-2 * Math.PI) / 80; // radians per second: one turn in 80 s
 
 const radius = (n: GNode) => 2.6 + Math.sqrt(n.deg) * 1.9;
 
@@ -36,9 +40,10 @@ function marker(shape: Look['nodeShape'], x: number, y: number, r: number) {
   );
 }
 
-export function Galaxy({ graph, width, height, interactive, focus, onOpen, look = DEFAULT_LOOK, inset = 0, covered = 0, onTapEmpty }: Props) {
+export function Galaxy({ graph, width, height, interactive, focus, onOpen, look = DEFAULT_LOOK, inset = 0, covered = 0, onTapEmpty, formed }: Props) {
   const styles = useMemo(() => styleNodes(graph, look), [graph, look]);
   const fit = useMemo(() => {
+    if (graph.disc) return { cx: 0, cy: 0, sx: 1, sy: 1 };
     const b = bounds(graph);
     const cx = (b.minX + b.maxX) / 2;
     const cy = (b.minY + b.maxY) / 2;
@@ -51,6 +56,21 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
     return { cx, cy, sx: Math.min(ax, s * stretch), sy: Math.min(ay, s * stretch) };
   }, [graph, width, height, interactive, inset, covered]);
   const midY = (height - covered) / 2;
+  // Radius of the galaxy: as big as the screen allows, tilted along its long side.
+  const R = interactive ? Math.min(width * 0.87, (midY - 36) / 0.94) : Math.max(width, height) * 0.75;
+  const angle = useRef(0.6);
+  const stars = useMemo(() => (graph.disc ? noteStars(graph, styles.map((x) => x.color)) : []), [graph, styles]);
+  /** Disc coordinates (-1000..1000) to screen offsets, as [a, b, c, d] of an SVG matrix. */
+  const disc = (z: number) => {
+    const k = (R * z) / 1000;
+    const [ct, st, ca, sa] = [Math.cos(TILT), Math.sin(TILT), Math.cos(angle.current), Math.sin(angle.current)];
+    return [
+      k * (ct * ca - st * SQUASH * sa),
+      k * (st * ca + ct * SQUASH * sa),
+      k * (-ct * sa - st * SQUASH * ca),
+      k * (-st * sa + ct * SQUASH * ca),
+    ];
+  };
 
   // Live copy of node positions for the simulation.
   const sim = useRef<{ nodes: GNode[]; vel: Velocity; alpha: number; born: number }>(null as any);
@@ -63,6 +83,8 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
   const [, setFrame] = useState(0);
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
   const [selected, setSelected] = useState<number | null>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
   const emptyRef = useRef(onTapEmpty);
@@ -83,6 +105,8 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
       if (t - last < 1000 / fps) return;
+      // The galaxy holds still while a note is selected, so it is easy to read and tap.
+      if (last && selectedRef.current === null) angle.current += (TURN * Math.min(t - last, 100)) / 1000;
       last = t;
       const S = sim.current;
       if (S.alpha > 0.003) {
@@ -106,10 +130,13 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
     return () => cancelAnimationFrame(raf);
   }, [graph, fit, interactive]);
 
-  const toScreen = (x: number, y: number, v = view) => ({
-    x: width / 2 + (x - fit.cx) * fit.sx * v.z + v.x,
-    y: midY + (y - fit.cy) * fit.sy * v.z + v.y,
-  });
+  const toScreen = (x: number, y: number, v = view) => {
+    if (graph.disc) {
+      const m = disc(v.z);
+      return { x: width / 2 + m[0] * x + m[2] * y + v.x, y: midY + m[1] * x + m[3] * y + v.y };
+    }
+    return { x: width / 2 + (x - fit.cx) * fit.sx * v.z + v.x, y: midY + (y - fit.cy) * fit.sy * v.z + v.y };
+  };
   const toWorld = (px: number, py: number, v = viewRef.current) => ({
     x: (px - width / 2 - v.x) / (fit.sx * v.z) + fit.cx,
     y: (py - midY - v.y) / (fit.sy * v.z) + fit.cy,
@@ -165,7 +192,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
           }
           if (Math.abs(g.dx) + Math.abs(g.dy) > 6) drag.current.moved = true;
           if (!drag.current.moved) return;
-          if (drag.current.idx >= 0) {
+          if (drag.current.idx >= 0 && !graph.disc) {
             // Drag a star: its neighbours follow through the live physics.
             const w = toWorld(e.nativeEvent.pageX - origin.current.x, e.nativeEvent.pageY - origin.current.y);
             const n = nodes[drag.current.idx];
@@ -191,13 +218,38 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [interactive, graph, selected, fit, width, height],
+    [interactive, graph, selected, fit, width, height, R, midY],
   );
 
   const now = Date.now() / 1000;
   const zoom = view.z;
-  const grow = Math.min(Math.max(zoom, 0.8), 1.8) * look.nodeSize * (interactive ? 1.15 : 0.95);
+  const grow = Math.min(Math.max(zoom, 0.8), 1.8) * look.nodeSize * (interactive ? 1.15 : 0.95) *
+    // In a big vault notes shrink to stars.
+    (graph.disc ? Math.min(1, Math.max(0.2, Math.sqrt(18 / nodes.length))) : 1);
+  const age = Math.min((Date.now() - sim.current.born) / 1400, 1);
+  const bloom = 0.08 + 0.92 * (1 - Math.pow(1 - age, 3));
+  // With many notes only the most linked are named, until you zoom in.
+  const named = useMemo(() => {
+    const order = graph.nodes.map((_, i) => i).sort((a, b) => graph.nodes[b].deg - graph.nodes[a].deg);
+    return order;
+  }, [graph]);
+  const shownNames = new Set<number>();
+  if (interactive && look.labels) {
+    const crowded = nodes.length > 24;
+    const boxes: { x: number; y: number; w: number }[] = [];
+    for (const i of crowded ? named.slice(0, Math.ceil(24 * zoom * zoom)) : named) {
+      const p = toScreen(nodes[i].x, nodes[i].y);
+      const w = Math.min(nodes[i].name.length, 22) * look.labelSize * 0.55;
+      const hit = boxes.some((o) => Math.abs(o.x - p.x) < (o.w + w) / 2 && Math.abs(o.y - p.y) < look.labelSize * 1.3);
+      if (crowded && hit) continue;
+      boxes.push({ x: p.x, y: p.y, w });
+      shownNames.add(i);
+    }
+  }
   const sizeOf = (i: number) => radius(nodes[i]) * grow * (styles[i]?.size ?? 1) * (neighbours?.idx === i ? 1.4 : 1);
+
+  // Hundreds of links would hide the galaxy, so they fade as they add up.
+  const linkFade = graph.disc ? Math.min(1, Math.max(0.12, 35 / (graph.edges.length || 1))) : 1;
 
   // Each link is a quadratic curve; a straight one just has its bend in the middle.
   const links = graph.edges.map((e) => {
@@ -216,14 +268,25 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
       {...responder.panHandlers}
     >
         <Space
+          angle={angle.current}
+          formed={formed}
           width={width}
           height={height}
           x={width / 2 + view.x}
           y={midY + view.y}
           zoom={zoom}
-          radius={Math.max(width, height) * 0.62}
+          radius={R}
         />
       <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
+        {/* The stars every note adds to the galaxy */}
+        {graph.disc && (
+          <G transform={`matrix(${disc(zoom * bloom).join(' ')} ${width / 2 + view.x} ${midY + view.y})`}>
+            {stars.map(([color, d]) => (
+              <Path key={color} d={d} stroke={color} strokeWidth={6.5} strokeLinecap="round" opacity={neighbours ? 0.4 : 0.85} fill="none" />
+            ))}
+          </G>
+        )}
+
         {look.showOutline &&
           graph.outline?.map((st, i) => (
             <Path
@@ -243,7 +306,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
             key={i}
             d={`M${a.x} ${a.y}Q${c.x} ${c.y} ${b.x} ${b.y}`}
             stroke={look.linkColor}
-            strokeOpacity={lit ? 0.9 : neighbours ? look.linkOpacity * 0.3 : look.linkOpacity}
+            strokeOpacity={lit ? 0.9 : look.linkOpacity * linkFade * (neighbours ? 0.3 : 1)}
             strokeWidth={look.linkWidth * (lit ? 1.8 : 1)}
             strokeDasharray={look.dashedLinks ? '5 5' : undefined}
             fill="none"
@@ -252,7 +315,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
 
         {/* Sparks travelling along links */}
         {look.sparks &&
-          links.slice(0, 150).map(({ a, b, c, lit }, i) => {
+          links.slice(0, 80).map(({ a, b, c, lit }, i) => {
             if (neighbours && !lit) return null;
             const t = (now * (lit ? 0.6 : 0.25) + i * 0.618) % 1;
             const u = 1 - t;
@@ -281,7 +344,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
               {look.glow && <Circle cx={p.x} cy={p.y} r={r * 1.9} fill={color} opacity={0.22} />}
               {round ? (
                 <>
-                  <Circle cx={p.x} cy={p.y} r={r + 2} fill={look.background} />
+                  <Circle cx={p.x} cy={p.y} r={r + Math.min(2, r * 0.3)} fill={look.background} />
                   {look.nodeShape === 'ring' ? (
                     <Circle cx={p.x} cy={p.y} r={r} stroke={color} strokeWidth={Math.max(1.5, r * 0.35)} fill="none" />
                   ) : (
@@ -300,6 +363,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
           look.labels &&
           nodes.map((n, i) => {
             const hi = neighbours?.idx === i;
+            if (!neighbours?.set.has(i) && !shownNames.has(i)) return null;
             const o = neighbours ? (neighbours.set.has(i) ? 1 : 0.12) : Math.min(1, 0.45 + zoom * 0.5);
             const p = toScreen(n.x, n.y);
             const name = n.name.length > 22 ? n.name.slice(0, 21) + '…' : n.name;

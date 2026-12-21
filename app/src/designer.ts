@@ -63,7 +63,7 @@ const SYSTEM = `You design the graph view of a notes app on a phone. Notes are d
 Fields:
 - The background is always a turning Milky Way. background is the sky colour behind it and is darkened to a night tone, so pick by hue.
 - All colours are #rrggbb.
-- shape: how notes are placed. "free" is a live force layout. "rings", "spiral" and "tree" put the most linked note first. For any figure not in the list (a cat, a letter, a rocket, a word) use "custom" and draw it in strokes.
+- shape: how notes are placed. "galaxy" (the default) makes each note a star on the turning arms of the Milky Way. "free" is a live force layout that stays still. "rings", "spiral" and "tree" put the most linked note first. For any figure not in the list (a cat, a letter, a rocket, a word) use "custom" and draw it in strokes.
 - strokes: only for "custom", otherwise []. Each stroke is a line through points, x from -1 (left) to 1 (right), y from -1 (top) to 1 (bottom). Repeat the first point to close a stroke. Notes are spread evenly along the strokes, so draw clear silhouettes with enough points for smooth curves, up to 80 points a stroke and 24 strokes. The screen is taller than it is wide.
 - showOutline: draws the shape's line behind the notes in outlineColor. Use it for custom figures, or the figure is hard to recognise with few notes.
 - nodeColors with colorBy: "none" uses the first colour, "folder" gives each folder one, "links" runs from fewest links to most.
@@ -135,7 +135,7 @@ const COLORS: Record<string, string> = {
 const RAINBOW = ['#ff4d4d', '#ff9f43', '#ffe066', '#4cd97b', '#4d8dff', '#a66bff', '#ff7ac6'];
 const SHAPE_WORDS: [RegExp, Look['shape']][] = [
   [/\bhearts?\b/, 'heart'], [/\bspiral\b/, 'spiral'], [/\brings?\b/, 'rings'], [/\bcircle\b/, 'circle'], [/\bgrid\b/, 'grid'],
-  [/\btree\b/, 'tree'], [/\bwavy?e?\b/, 'wave'], [/\bstar shape|shape of a star|like a star\b/, 'star'], [/\bfree|normal layout\b/, 'free'],
+  [/\btree\b/, 'tree'], [/\bwavy?e?\b/, 'wave'], [/\bstar shape|shape of a star|like a star\b/, 'star'], [/\b(galaxy|milky way|normal)\b/, 'galaxy'], [/\bfree\b/, 'free'],
 ];
 
 /** Understands plain requests such as "red links, blue notes, heart shape". Null when nothing matched. */

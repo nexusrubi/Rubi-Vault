@@ -6,7 +6,8 @@ A Markdown notes app for Android and iOS. Notes are plain `.md` files stored on 
 - Folders, notes, and an **Edit / Read** toggle
 - `[[Wiki links]]` you can tap; a link to a missing note creates it
 - Slide-out sidebar with a file tree and search, plus back and forward buttons
-- Full-screen graph view over a Milky Way drawn from particles (`scripts/make_galaxy.py`). Tap an empty spot to hide the buttons
+- Full-screen graph view where your notes are the stars of a turning Milky Way. A few notes make a loose, forming cloud; every
+  note adds stars, and about 150 finish the spiral (`scripts/make_galaxy.py`). Tap an empty spot to hide the buttons
 - Graph designer (sparkle button): type how the graph should look and it is redrawn. Simple words work offline. With your own
   Claude API key you can ask for anything, such as "a neon cat". Claude is sent your request, the current look and your folder
   names, never your notes. The key is kept in the phone's secure storage

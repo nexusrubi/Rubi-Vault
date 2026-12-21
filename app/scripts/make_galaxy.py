@@ -1,9 +1,12 @@
 """Renders the graph's galaxy and starfield from individual particles (needs numpy + pillow).
 
-The app spins these layers on the GPU, so the particle count costs nothing at runtime.
+The galaxy is drawn in five stages, from a loose cloud to a finished spiral. The app shows the stage
+that fits the number of notes. Arm shape (PITCH) must match armAngle in src/look.ts.
     python3 scripts/make_galaxy.py
 """
 import os
+import subprocess
+import sys
 import numpy as np
 from PIL import Image
 
@@ -54,7 +57,7 @@ def save(name, light, exposure=1.0):
 
 
 # ---------------------------------------------------------------- Milky Way
-S = 1400
+S = 1100
 PITCH = 3.1
 
 
@@ -80,19 +83,10 @@ def dust(r, a):
     return 1 - .82 * d * np.clip((r - .12) / .1, 0, 1)
 
 
-def layer(r, a, col, amp, sigma, edges):
-    amp = amp * dust(r, a) * np.clip((1.0 - r) / .12, 0, 1)
-    for i, (lo, hi) in enumerate(edges):
-        w = np.clip((r - lo) / .05, 0, 1) * np.clip((hi - r) / .05, 0, 1) if lo else np.clip((hi - r) / .05, 0, 1)
-        m = w > 0
-        acc[i] += splat(S, np.cos(a[m]) * r[m], np.sin(a[m]) * r[m], col[m], amp[m] * w[m], sigma[m])
-
-
-EDGES = [(0, 1.05)]
-acc = [np.zeros((S, S, 3)) for _ in EDGES]
 WARM = hexes('#fff1d6', '#ffdcae', '#ffc88a', '#ffb070')
 COOL = hexes('#ffffff', '#dfe8ff', '#b9ccff', '#93b0ff', '#f3f0ff')
 PINK = hexes('#ff7fb0', '#ff9cc4', '#ff6a94')
+GAS = hexes('#5b74c9', '#7a68c4', '#b0628f', '#8a7a9e')
 
 
 def pick(p, n):
@@ -104,23 +98,59 @@ def mix(r, n):
     return pick(WARM, n) * (1 - t) + pick(COOL, n) * t
 
 
-n = 60000   # unresolved glow
-r, a = arms(n, .30); layer(r, a, mix(r, n), .018 * (1.15 - r), 3 + rng.random(n) * 3, EDGES)
-n = 130000  # fine stars in the arms
-r, a = arms(n, .17); layer(r, a, mix(r, n), .10 + .30 * rng.random(n) ** 3, .45 + .35 * rng.random(n), EDGES)
-n = 40000   # stars between the arms
-r = .1 + .88 * rng.random(n) ** .75; a = rng.random(n) * 2 * np.pi
-layer(r, a, mix(r, n), .05 + .22 * rng.random(n) ** 3, .45 + .25 * rng.random(n), EDGES)
-n = 1500    # bright young stars
-r, a = arms(n, .12, .2); layer(r, a, pick(COOL, n), .8 + 1.8 * rng.random(n), .8 + .7 * rng.random(n), EDGES)
-c = 130     # pink star-forming clouds
-cr, ca = arms(c, .07, .24, .92); k = rng.integers(0, c, 9000); spread = (.004 + .012 * rng.random(c))[k]
-x = np.cos(ca[k]) * cr[k] + rng.normal(0, 1, 9000) * spread; y = np.sin(ca[k]) * cr[k] + rng.normal(0, 1, 9000) * spread
-layer(np.hypot(x, y), np.arctan2(y, x), pick(PINK, 9000), .05 + .12 * rng.random(9000), .8 + 1.5 * rng.random(9000), EDGES)
-n = 45000   # central bulge
-r = np.abs(rng.normal(0, .10, n)); a = rng.random(n) * 2 * np.pi
-layer(r, a, pick(WARM, n), .015 + .07 * rng.random(n) ** 2, .6 + 1.2 * rng.random(n), EDGES)
-save('milkyway.png', acc[0], 1.25)
+def galaxy(name, f):
+    """One stage of the galaxy's life. f = 0: a loose cloud with a few stars; f = 1: a finished spiral."""
+    global rng
+    rng = np.random.default_rng(7)  # same stars in every stage, so the app can fade between them
+    acc = np.zeros((S, S, 3))
+    mess = (1 - f) ** 1.3
+    many = lambda n: int(n * (.07 + .93 * f ** 1.2))
+
+    def layer(r, a, col, amp, sigma, stir=1.0):
+        nonlocal acc
+        amp = amp * (1 - (1 - dust(r, a)) * f) * np.clip((1.0 - r) / .12, 0, 1)
+        x, y = np.cos(a) * r, np.sin(a) * r
+        # Unfinished arms are blown about by slow swirls and are fuzzier.
+        m = mess * stir
+        dx = .13 * np.sin(5 * y + 1.3) + .08 * np.sin(11 * x + 7 * y) + .04 * np.sin(23 * y - 9 * x + 2)
+        dy = .13 * np.sin(6 * x + .4) + .08 * np.sin(9 * y - 8 * x + 1) + .04 * np.sin(21 * x + 12 * y)
+        x = x + m * (dx + rng.normal(0, .035, len(x)))
+        y = y + m * (dy + rng.normal(0, .035, len(x)))
+        acc += splat(S, x, y, col, amp * np.clip((1 - np.hypot(x, y)) / .06, 0, 1), sigma * S / 1400)
+
+    n = many(60000)   # unresolved glow
+    r, a = arms(n, .30); layer(r, a, mix(r, n), .018 * (1.15 - r), 3 + rng.random(n) * 3)
+    n = many(130000)  # fine stars in the arms
+    r, a = arms(n, .17); layer(r, a, mix(r, n), .10 + .30 * rng.random(n) ** 3, .5 + .35 * rng.random(n))
+    n = many(40000)   # stars between the arms
+    r = .1 + .88 * rng.random(n) ** .75; a = rng.random(n) * 2 * np.pi
+    layer(r, a, mix(r, n), .05 + .22 * rng.random(n) ** 3, .5 + .25 * rng.random(n))
+    n = many(1500)    # bright young stars
+    r, a = arms(n, .12, .2); layer(r, a, pick(COOL, n), .8 + 1.8 * rng.random(n), .8 + .7 * rng.random(n))
+    c = 130; n = int(9000 * (.35 + .65 * f))  # pink star-forming clouds
+    cr, ca = arms(c, .07, .24, .92); k = rng.integers(0, c, n); spread = (.004 + .012 * rng.random(c))[k] * (1 + 2.2 * mess)
+    x = np.cos(ca[k]) * cr[k] + rng.normal(0, 1, n) * spread; y = np.sin(ca[k]) * cr[k] + rng.normal(0, 1, n) * spread
+    layer(np.hypot(x, y), np.arctan2(y, x), pick(PINK, n), .05 + .12 * rng.random(n), .8 + 1.5 * rng.random(n))
+    n = many(45000)   # central bulge: the core lights up as matter falls in
+    r = np.abs(rng.normal(0, .10, n)) * (1 + .5 * mess); a = rng.random(n) * 2 * np.pi
+    layer(r, a, pick(WARM, n), .015 + .07 * rng.random(n) ** 2, .6 + 1.2 * rng.random(n), .25)
+    if mess > .01:    # gas that has not turned into stars yet
+        n = 9000
+        r, a = arms(n, .42, .06, .9, .9)
+        clump = .5 + .5 * np.sin(9 * r + 3 * a) * np.sin(4 * a - 13 * r)
+        layer(r, a, pick(GAS, n), .030 * mess * clump ** 2, 9 + 15 * rng.random(n), 1.2)
+    save(name, acc, 2.1)
+
+
+STAGES = 5
+if len(sys.argv) > 1:  # child process: draw one stage
+    i = int(sys.argv[1])
+    galaxy(f'galaxy{i}.png', i / (STAGES - 1))
+    print(f'stage {i}: {TOTAL:,} particles')
+    sys.exit()
+jobs = [subprocess.Popen([sys.executable, __file__, str(i)]) for i in range(STAGES)]
+if any([j.wait() for j in jobs]):
+    sys.exit(1)
 
 # ---------------------------------------------------------------- Background stars
 W, H = 900, 1800
@@ -129,4 +159,4 @@ big = np.zeros((H, H, 3))
 x = rng.random(n) * 2 - 1; y = rng.random(n) * 2 - 1
 big = splat(H, x, y, pick(np.vstack([COOL, WARM[:2]]), n), .10 + 1.3 * rng.random(n) ** 9, .45 + .55 * rng.random(n) ** 5)
 save('stars.png', big[:, (H - W) // 2:(H + W) // 2], 1.3)
-print(f'{TOTAL:,} particles')
+print(f'starfield: {TOTAL:,} particles')

@@ -1,12 +1,14 @@
 import type { Note, Vault } from './vault';
 
-export type GNode = { id: string; name: string; folder: string; x: number; y: number; deg: number; ghost?: boolean };
+export type GNode = { id: string; name: string; folder: string; x: number; y: number; deg: number; ghost?: boolean; length?: number };
 export type GEdge = { a: number; b: number };
 export type Graph = {
   nodes: GNode[];
   edges: GEdge[];
   /** Placed by hand (see look.ts), so physics must not move the notes. */
   fixed?: boolean;
+  /** Notes are stars on the turning galaxy: x and y are -1000..1000 on its disc. */
+  disc?: boolean;
   outline?: { x: number; y: number }[][];
 };
 
@@ -21,7 +23,7 @@ export function linksOf(n: Note) {
 /** Builds the note graph and lays it out with a small force simulation. */
 export function buildGraph(v: Vault, opts: { includeGhosts?: boolean } = {}): Graph {
   const notes = v.notes.filter((n) => !n.name.startsWith('.') && !n.folder.startsWith('Templates'));
-  const nodes: GNode[] = notes.map((n) => ({ id: n.path, name: n.name, folder: n.folder, x: 0, y: 0, deg: 0 }));
+  const nodes: GNode[] = notes.map((n) => ({ id: n.path, name: n.name, folder: n.folder, x: 0, y: 0, deg: 0, length: n.text.length }));
   const byName = new Map<string, number>();
   nodes.forEach((n, i) => byName.set(n.name.toLowerCase(), i));
   const edges: GEdge[] = [];

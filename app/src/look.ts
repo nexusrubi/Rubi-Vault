@@ -29,13 +29,13 @@ export type Look = {
   groups: { match: string; color: string; size: number }[];
 };
 
-export const SHAPES = ['free', 'circle', 'rings', 'spiral', 'grid', 'tree', 'wave', 'heart', 'star', 'custom'] as const;
+export const SHAPES = ['galaxy', 'free', 'circle', 'rings', 'spiral', 'grid', 'tree', 'wave', 'heart', 'star', 'custom'] as const;
 export const NODE_SHAPES = ['circle', 'square', 'diamond', 'star', 'ring'] as const;
 const COLOR_BY = ['none', 'folder', 'links'] as const;
 
 export const DEFAULT_LOOK: Look = {
   background: '#000000',
-  shape: 'free',
+  shape: 'galaxy',
   strokes: [],
   showOutline: false,
   outlineColor: '#ffffff',
@@ -46,7 +46,7 @@ export const DEFAULT_LOOK: Look = {
   glow: false,
   linkColor: '#ffffff',
   linkWidth: 0.8,
-  linkOpacity: 0.28,
+  linkOpacity: 0.2,
   curvedLinks: false,
   dashedLinks: false,
   sparks: true,
@@ -85,7 +85,7 @@ export function toLook(input: unknown, base: Look = DEFAULT_LOOK): Look {
       .filter((st) => st.length > 0) ?? base.strokes;
   const colors = list(o.nodeColors)?.filter((c) => typeof c === 'string' && HEX.test(c)).slice(0, 12) as string[] | undefined;
   let shape = one(o.shape, SHAPES, base.shape);
-  if (shape === 'custom' && !strokes.length) shape = 'free';
+  if (shape === 'custom' && !strokes.length) shape = 'galaxy';
 
   return {
     background: darken(color(o.background, base.background)),
@@ -197,6 +197,61 @@ function outlineOf(look: Look): Point[][] {
   }
 }
 
+/** How finished the galaxy is, 0 to 1. Every note adds stars; about 150 notes complete it. */
+export const formation = (notes: number) => Math.min(1, Math.sqrt(notes / 150));
+
+/** Angle of a spiral arm at radius r (0..1). Same formula as scripts/make_galaxy.py. */
+const PITCH = 3.1;
+const armAngle = (arm: number, r: number) => (arm * Math.PI) / 2 + PITCH * Math.log(r / 0.08);
+
+/** Repeatable random numbers, so a note always has the same stars. */
+function randomFrom(text: string) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return () => {
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Puts notes on the galaxy's arms, the most linked nearest the core. */
+function onArms(graph: Graph, order: number[]): Graph {
+  const n = order.length;
+  const loose = 1 - formation(n); // a young galaxy has untidy arms
+  const nodes = [...graph.nodes];
+  order.forEach((i, k) => {
+    const rand = randomFrom(nodes[i].id);
+    // Scattered over the width of the arm, thickest in its middle.
+    const across = rand() + rand() + rand() - 1.5;
+    const r = 0.17 + (0.75 - 0.12 * loose) * Math.sqrt((k + 0.5) / n);
+    const a = armAngle(k % 4, r) + across * (0.42 + 0.2 * loose);
+    nodes[i] = { ...nodes[i], x: r * Math.cos(a) * 1000, y: r * Math.sin(a) * 1000 };
+  });
+  return { nodes, edges: graph.edges, fixed: true, disc: true };
+}
+
+/** The stars each note brings with it, as one SVG path per colour. Longer notes bring more. */
+export function noteStars(graph: Graph, colors: string[]) {
+  const out = new Map<string, string>();
+  const each = Math.min(1, 3000 / (graph.nodes.length * 25 || 1));
+  graph.nodes.forEach((g, i) => {
+    const rand = randomFrom(g.id + '*');
+    const bell = () => rand() + rand() + rand() - 1.5;
+    const r0 = Math.hypot(g.x, g.y) / 1000;
+    const a0 = Math.atan2(g.y, g.x);
+    let d = '';
+    for (let c = Math.ceil((14 + Math.min(26, (g.length ?? 0) / 50)) * each); c > 0; c--) {
+      const r = Math.max(0.04, r0 + bell() * 0.07);
+      const a = a0 + PITCH * Math.log(r / r0) + (bell() * 0.075) / r; // stretched along the arm
+      d += `M${(r * Math.cos(a) * 1000).toFixed(1)} ${(r * Math.sin(a) * 1000).toFixed(1)}h.1`;
+    }
+    out.set(colors[i], (out.get(colors[i]) ?? '') + d);
+  });
+  return [...out];
+}
+
 /** `count` points spread evenly over the total length of all strokes. */
 function along(strokes: Point[][], count: number): Point[] {
   const segs: { a: Point; b: Point; len: number }[] = [];
@@ -223,6 +278,7 @@ export function arrange(graph: Graph, look: Look): Graph {
   if (look.shape === 'free' || !n) return graph;
   const spots: Point[] = new Array(n);
   const byDeg = graph.nodes.map((_, i) => i).sort((a, b) => graph.nodes[b].deg - graph.nodes[a].deg);
+  if (look.shape === 'galaxy') return onArms(graph, byDeg);
   const byFolder = graph.nodes.map((_, i) => i).sort((a, b) => graph.nodes[a].id.localeCompare(graph.nodes[b].id));
   const outline = outlineOf(look);
 
