@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   BackHandler,
   KeyboardAvoidingView,
   Platform,
@@ -16,8 +17,9 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Galaxy } from './src/Galaxy';
-import { allTags, buildGraph, localGraph } from './src/graph';
+import { Graph, allTags, buildGraph, localGraph } from './src/graph';
 import { Markdown, splitFrontmatter } from './src/Markdown';
+import * as I from './src/icons';
 import { C } from './src/theme';
 import {
   NOTE_TEMPLATE,
@@ -35,8 +37,9 @@ import {
   today,
 } from './src/vault';
 
-type Tab = 'files' | 'graph' | 'search';
-type Screen = { kind: 'tab' } | { kind: 'note'; path: string; edit?: boolean };
+type Panel = 'files' | 'search';
+type Place = { kind: 'graph' } | { kind: 'note'; path: string; edit?: boolean };
+type IconType = typeof I.Search;
 
 export default function App() {
   return (
@@ -52,50 +55,71 @@ export default function App() {
 const visible = (n: Note) => !n.name.startsWith('.');
 
 function Main() {
+  const { width } = useWindowDimensions();
   const [vault, setVault] = useState<Vault>(() => loadVault());
-  const [tab, setTab] = useState<Tab>('files');
+  const [panel, setPanel] = useState<Panel>('files');
   const [query, setQuery] = useState('');
-  const [stack, setStack] = useState<Screen[]>([{ kind: 'tab' }]);
-  const screen = stack[stack.length - 1];
+  const [sidebar, setSidebar] = useState(true);
+  const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set(['00-Inbox']));
+  // Browser-style history, like tabs in a desktop notes app.
+  const [hist, setHist] = useState<{ list: Place[]; at: number }>({ list: [{ kind: 'graph' }], at: 0 });
+  const place = hist.list[hist.at];
   const graph = useMemo(() => buildGraph(vault), [vault]);
   const reload = useCallback(() => setVault(loadVault()), []);
 
-  const push = (sc: Screen) => setStack((st) => [...st, sc]);
-  const replace = (sc: Screen) => setStack((st) => [...st.slice(0, -1), sc]);
-  const back = useCallback(() => {
-    if (stack.length <= 1) {
-      if (tab !== 'files') {
-        setTab('files');
+  const go = (to: Place) => {
+    setSidebar(false);
+    setHist((h) => {
+      const cur = h.list[h.at];
+      if (cur.kind === to.kind && (to.kind === 'graph' || (cur.kind === 'note' && cur.path === to.path))) return h;
+      return { list: [...h.list.slice(0, h.at + 1), to], at: h.at + 1 };
+    });
+  };
+  const move = (by: number) => {
+    reload();
+    setHist((h) => ({
+      // Reopened notes start in reading view.
+      list: h.list.map((x) => (x.kind === 'note' ? { kind: 'note', path: x.path } : x)),
+      at: Math.min(Math.max(h.at + by, 0), h.list.length - 1),
+    }));
+  };
+  const show = (which: Panel) => {
+    reload();
+    setPanel(which);
+    setSidebar(true);
+  };
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (sidebar) {
+        setSidebar(false);
+        return true;
+      }
+      if (hist.at > 0) {
+        move(-1);
         return true;
       }
       return false;
-    }
-    reload();
-    setStack((st) => st.slice(0, -1));
-    return true;
-  }, [stack.length, tab, reload]);
-
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', back);
+    });
     return () => sub.remove();
-  }, [back]);
+  });
 
-  const openNote = (path: string) => push({ kind: 'note', path });
+  const openNote = (path: string) => go({ kind: 'note', path });
 
   const openOrCreate = (name: string, folder = '00-Inbox') => {
     const target = name.split('#')[0].trim();
     const found = findByName(vault, target);
     if (found) return openNote(found.path);
     const clean = target.replace(/[\/\\:*?"<>|]/g, '') || 'Untitled';
-    const path = `${folder ? folder + '/' : ''}${clean}.md`;
+    const path = `${folder}/${clean}.md`;
     saveNote(path, fillTemplate(NOTE_TEMPLATE, clean));
     reload();
-    push({ kind: 'note', path, edit: true });
+    go({ kind: 'note', path, edit: true });
   };
 
   const newNote = (folder = '00-Inbox') => {
     let n = 1;
-    while (noteExists(`${folder}/Untitled ${n}.md`)) n++;
+    while (findByName(vault, `Untitled ${n}`) || noteExists(`${folder}/Untitled ${n}.md`)) n++;
     openOrCreate(`Untitled ${n}`, folder);
   };
 
@@ -110,76 +134,158 @@ function Main() {
     openNote(path);
   };
 
-  if (screen.kind === 'note')
-    return (
-      <NoteScreen
-        key={screen.path}
-        vault={vault}
-        path={screen.path}
-        startInEdit={!!screen.edit}
-        onBack={back}
-        onLink={(n) => openOrCreate(n)}
-        onTag={(t) => {
-          setQuery(t);
-          setTab('search');
-          setStack([{ kind: 'tab' }]);
-        }}
-        onOpen={openNote}
-        onMoved={(p) => {
-          reload();
-          replace({ kind: 'note', path: p });
-        }}
-        onArchived={() => {
-          reload();
-          setStack((st) => st.slice(0, -1));
-        }}
-        onSaved={reload}
-      />
-    );
+  const nav = {
+    onSidebar: () => show('files'),
+    onBack: hist.at > 0 ? () => move(-1) : undefined,
+    onForward: hist.at < hist.list.length - 1 ? () => move(1) : undefined,
+    onNew: () => newNote(),
+    onSearch: () => show('search'),
+    onGraph: () => {
+      reload();
+      go({ kind: 'graph' });
+    },
+  };
 
   return (
     <View style={s.flex}>
-      <View style={s.flex}>
-        {tab === 'files' && (
+      {place.kind === 'note' ? (
+        <NoteScreen
+          key={place.path}
+          vault={vault}
+          path={place.path}
+          startInEdit={!!place.edit}
+          nav={nav}
+          onLink={(n) => openOrCreate(n)}
+          onTag={(t) => {
+            setQuery(t);
+            show('search');
+          }}
+          onOpen={openNote}
+          onMoved={(to) => {
+            reload();
+            setHist((h) => ({
+              ...h,
+              list: h.list.map((x) => (x.kind === 'note' && x.path === place.path ? { kind: 'note', path: to } : x)),
+            }));
+          }}
+          onArchived={() => {
+            reload();
+            setHist((h) => {
+              const list = h.list.filter((x) => x.kind !== 'note' || x.path !== place.path);
+              const at = h.list.slice(0, h.at).filter((x) => list.includes(x)).length - 1;
+              return list.length ? { list, at: Math.max(at, 0) } : { list: [{ kind: 'graph' }], at: 0 };
+            });
+          }}
+          onSaved={reload}
+        />
+      ) : (
+        <>
+          <GraphScreen graph={graph} onOpen={openNote} onSidebar={nav.onSidebar} />
+          <BottomBar {...nav} graphOn />
+        </>
+      )}
+      <Sidebar open={sidebar} width={Math.min(width * 0.86, 380)} onClose={() => setSidebar(false)}>
+        <View style={s.ribbon}>
+          <IconBtn icon={I.Files} on={panel === 'files'} onPress={() => setPanel('files')} label="Files" />
+          <IconBtn icon={I.Search} on={panel === 'search'} onPress={() => setPanel('search')} label="Search" />
+          <IconBtn icon={I.Waypoints} onPress={nav.onGraph} label="Graph view" />
+          <IconBtn icon={I.Calendar} onPress={openToday} label="Today's note" />
+          <View style={s.flex} />
+          <IconBtn icon={I.PanelLeft} onPress={() => setSidebar(false)} label="Close sidebar" />
+        </View>
+        {panel === 'files' ? (
           <FilesScreen
             vault={vault}
+            open={openFolders}
+            setOpen={setOpenFolders}
+            current={place.kind === 'note' ? place.path : undefined}
             onOpen={openNote}
             onNew={newNote}
-            onSearch={() => setTab('search')}
             onNewFolder={(name) => {
               createFolder(name);
               reload();
             }}
           />
+        ) : (
+          <SearchScreen vault={vault} query={query} onQuery={setQuery} onOpen={openNote} />
         )}
-        {tab === 'graph' && <GraphScreen graph={graph} onOpen={openNote} />}
-        {tab === 'search' && <SearchScreen vault={vault} query={query} onQuery={setQuery} onOpen={openNote} />}
-      </View>
-      <BottomBar tab={tab} onTab={setTab} onNew={() => newNote()} onToday={openToday} />
+      </Sidebar>
     </View>
   );
 }
 
-/* ---------------- Bottom toolbar ---------------- */
+/* ---------------- Navigation ---------------- */
 
-function BottomBar(p: { tab: Tab; onTab: (t: Tab) => void; onNew: () => void; onToday: () => void }) {
+type Nav = {
+  onSidebar: () => void;
+  onBack?: () => void;
+  onForward?: () => void;
+  onNew: () => void;
+  onSearch: () => void;
+  onGraph: () => void;
+};
+
+function BottomBar(p: Nav & { graphOn?: boolean }) {
   const insets = useSafeAreaInsets();
-  const btn = (key: string, icon: string, label: string, onPress: () => void, on = false) => (
-    <Pressable key={key} style={s.barItem} onPress={onPress} hitSlop={6}>
-      <Text style={[s.barIcon, on && s.barOn]}>{icon}</Text>
-      <Text style={[s.barLabel, on && s.barOn]}>{label}</Text>
-    </Pressable>
-  );
   return (
-    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      {btn('files', '☰', 'Files', () => p.onTab('files'), p.tab === 'files')}
-      {btn('graph', '✦', 'Graph', () => p.onTab('graph'), p.tab === 'graph')}
-      <Pressable style={s.barNew} onPress={p.onNew}>
-        <Text style={s.barNewText}>＋</Text>
-      </Pressable>
-      {btn('search', '⌕', 'Search', () => p.onTab('search'), p.tab === 'search')}
-      {btn('today', '◷', 'Today', p.onToday)}
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+      <IconBtn icon={I.ChevronLeft} onPress={p.onBack} label="Back" />
+      <IconBtn icon={I.ChevronRight} onPress={p.onForward} label="Forward" />
+      <IconBtn icon={I.Plus} onPress={p.onNew} label="New note" size={26} bright />
+      <IconBtn icon={I.Search} onPress={p.onSearch} label="Search" />
+      <IconBtn icon={I.Waypoints} onPress={p.onGraph} label="Graph view" on={p.graphOn} />
     </View>
+  );
+}
+
+/** Drawer that slides over the page from the left. */
+function Sidebar(p: { open: boolean; width: number; onClose: () => void; children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const t = useRef(new Animated.Value(p.open ? 1 : 0)).current;
+  const [mounted, setMounted] = useState(p.open);
+  useEffect(() => {
+    if (p.open) setMounted(true);
+    const anim = Animated.timing(t, { toValue: p.open ? 1 : 0, duration: 200, useNativeDriver: Platform.OS !== 'web' });
+    anim.start(({ finished }) => {
+      if (finished && !p.open) setMounted(false);
+    });
+    return () => anim.stop();
+  }, [p.open, t]);
+  if (!mounted && !p.open) return null;
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents={p.open ? 'auto' : 'none'}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.6)', opacity: t }]}>
+        <Pressable style={s.flex} onPress={p.onClose} accessibilityLabel="Close sidebar" />
+      </Animated.View>
+      <Animated.View
+        style={[
+          s.sidebar,
+          {
+            width: p.width,
+            paddingBottom: insets.bottom,
+            transform: [{ translateX: t.interpolate({ inputRange: [0, 1], outputRange: [-p.width, 0] }) }],
+          },
+        ]}
+      >
+        {p.children}
+      </Animated.View>
+    </View>
+  );
+}
+
+function IconBtn(p: { icon: IconType; label: string; onPress?: () => void; on?: boolean; bright?: boolean; size?: number }) {
+  const Icon = p.icon;
+  return (
+    <Pressable
+      onPress={p.onPress}
+      disabled={!p.onPress}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={p.label}
+      style={({ pressed }) => [s.iconBtn, (pressed || p.on) && s.iconBtnOn]}
+    >
+      <Icon size={p.size ?? 21} strokeWidth={1.75} color={!p.onPress ? '#383838' : p.on || p.bright ? C.text : '#9a9a9a'} />
+    </Pressable>
   );
 }
 
@@ -187,12 +293,14 @@ function BottomBar(p: { tab: Tab; onTab: (t: Tab) => void; onNew: () => void; on
 
 function FilesScreen(p: {
   vault: Vault;
+  current?: string;
+  open: Set<string>;
+  setOpen: React.Dispatch<React.SetStateAction<Set<string>>>;
   onOpen: (path: string) => void;
   onNew: (folder?: string) => void;
-  onSearch: () => void;
   onNewFolder: (name: string) => void;
 }) {
-  const [open, setOpen] = useState<Set<string>>(() => new Set(['00-Inbox']));
+  const { open, setOpen } = p;
   const [adding, setAdding] = useState(false);
   const [folderName, setFolderName] = useState('');
   const notes = p.vault.notes.filter(visible);
@@ -203,6 +311,10 @@ function FilesScreen(p: {
       else n.add(f);
       return n;
     });
+
+  // Thin vertical lines that show nesting.
+  const guides = (depth: number) =>
+    Array.from({ length: depth }, (_, i) => <View key={i} style={s.guide} />);
 
   const renderFolder = (folder: string, depth: number): React.ReactNode[] => {
     const subs = p.vault.folders.filter(
@@ -220,9 +332,10 @@ function FilesScreen(p: {
           key={'d:' + f}
           onPress={() => toggle(f)}
           onLongPress={() => p.onNew(f)}
-          style={({ pressed }) => [s.row, { paddingLeft: 14 + depth * 18 }, pressed && s.pressed]}
+          style={({ pressed }) => [s.row, pressed && s.pressed]}
         >
-          <Text style={s.caret}>{isOpen ? '▾' : '▸'}</Text>
+          {guides(depth)}
+          {isOpen ? <I.ChevronDown size={14} color={C.dim} /> : <I.ChevronRight size={14} color={C.dim} />}
           <Text style={s.folderName} numberOfLines={1}>
             {f.split('/').pop()}
           </Text>
@@ -236,9 +349,11 @@ function FilesScreen(p: {
         <Pressable
           key={'n:' + n.path}
           onPress={() => p.onOpen(n.path)}
-          style={({ pressed }) => [s.row, { paddingLeft: 14 + depth * 18 + 18 }, pressed && s.pressed]}
+          style={({ pressed }) => [s.row, (pressed || n.path === p.current) && s.pressed]}
         >
-          <Text style={s.fileName} numberOfLines={1}>
+          {guides(depth)}
+          {depth === 0 && <View style={{ width: 14 }} />}
+          <Text style={[s.fileName, n.path === p.current && { color: '#fff' }]} numberOfLines={1}>
             {n.name}
           </Text>
         </Pressable>,
@@ -247,30 +362,13 @@ function FilesScreen(p: {
   };
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
-      <View style={s.vaultHead}>
-        <Text style={s.vaultName}>Rubi Vault</Text>
-        <Text style={s.vaultSub}>
-          {notes.length} notes · {p.vault.folders.length} folders
-        </Text>
-      </View>
-      <Pressable onPress={p.onSearch} style={s.searchPill}>
-        <Text style={s.searchIcon}>⌕</Text>
-        <Text style={s.searchPlaceholder}>Search vault</Text>
-      </Pressable>
+    <View style={s.flex}>
       <View style={s.explorerHead}>
-        <Text style={[s.sectionLabel, { marginBottom: 0 }]}>FILES</Text>
-        <View style={s.flex} />
-        <Pressable onPress={() => p.onNew()} hitSlop={8}>
-          <Text style={s.headIcon}>✎</Text>
-        </Pressable>
-        <Pressable onPress={() => setAdding(true)} hitSlop={8}>
-          <Text style={s.headIcon}>▭⁺</Text>
-        </Pressable>
-        <Pressable onPress={() => setOpen(new Set())} hitSlop={8}>
-          <Text style={s.headIcon}>⇡</Text>
-        </Pressable>
+        <IconBtn icon={I.SquarePen} onPress={() => p.onNew()} label="New note" />
+        <IconBtn icon={I.FolderPlus} onPress={() => setAdding(true)} label="New folder" />
+        <IconBtn icon={I.ChevronsDownUp} onPress={() => setOpen(new Set())} label="Collapse all" />
       </View>
+      <ScrollView style={s.flex} contentContainerStyle={{ paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
       {adding && (
         <TextInput
           autoFocus
@@ -289,29 +387,96 @@ function FilesScreen(p: {
         />
       )}
       {renderFolder('', 0)}
-      <Text style={s.tip}>Tap a folder to open it · hold a folder to add a note inside</Text>
-    </ScrollView>
+      </ScrollView>
+      <View style={s.vaultFoot}>
+        <Text style={s.vaultName}>Rubi Vault</Text>
+        <Text style={s.count}>{notes.length} notes</Text>
+      </View>
+    </View>
   );
 }
 
 /* ---------------- Graph ---------------- */
 
-function GraphScreen({ graph, onOpen }: { graph: ReturnType<typeof buildGraph>; onOpen: (p: string) => void }) {
+function GraphScreen({ graph, onOpen, onSidebar }: { graph: Graph; onOpen: (p: string) => void; onSidebar: () => void }) {
   const { width } = useWindowDimensions();
   const [h, setH] = useState(0);
+  const [settings, setSettings] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [orphans, setOrphans] = useState(true);
+  const [labels, setLabels] = useState(true);
+  const [space, setSpace] = useState(true);
+  const [size, setSize] = useState(1);
+
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q && orphans) return graph;
+    const map = new Map<number, number>();
+    const nodes = graph.nodes.filter((n, i) => {
+      const keep = (orphans || n.deg > 0) && (!q || n.id.toLowerCase().includes(q));
+      if (keep) map.set(i, map.size);
+      return keep;
+    });
+    const edges = graph.edges.flatMap((e) =>
+      map.has(e.a) && map.has(e.b) ? [{ a: map.get(e.a)!, b: map.get(e.b)! }] : [],
+    );
+    return { nodes, edges };
+  }, [graph, filter, orphans]);
+
   return (
-    <View style={s.flex} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
-      {h > 0 && <Galaxy graph={graph} width={width} height={h} interactive onOpen={onOpen} />}
-      <View style={s.graphTop} pointerEvents="none">
-        <Text style={s.vaultName}>Graph</Text>
-        <Text style={s.vaultSub}>
-          {graph.nodes.length} notes · {graph.edges.length} links
-        </Text>
+    <View style={s.flex}>
+      <TopBar title="Graph view" onSidebar={onSidebar}>
+        <IconBtn icon={I.Sliders} on={settings} onPress={() => setSettings(!settings)} label="Graph settings" />
+      </TopBar>
+      <View style={s.flex} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
+        {h > 0 && (
+          <Galaxy graph={shown} width={width} height={h} interactive onOpen={onOpen} labels={labels} nodeScale={size} space={space} />
+        )}
+        {settings && (
+          <View style={s.settings}>
+            <TextInput
+              value={filter}
+              onChangeText={setFilter}
+              placeholder="Filter by name or folder"
+              placeholderTextColor={C.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={s.settingsInput}
+            />
+            <Toggle label="Orphans" value={orphans} onChange={setOrphans} />
+            <Toggle label="Labels" value={labels} onChange={setLabels} />
+            <Toggle label="Galaxy" value={space} onChange={setSpace} />
+            <View style={s.setting}>
+              <Text style={[s.settingText, s.flex]}>Node size</Text>
+              <Pressable hitSlop={8} onPress={() => setSize((v) => Math.max(0.5, v - 0.25))} style={s.stepBtn}>
+                <Text style={s.settingText}>−</Text>
+              </Pressable>
+              <Text style={s.stepValue}>{Math.round(size * 100)}%</Text>
+              <Pressable hitSlop={8} onPress={() => setSize((v) => Math.min(2.5, v + 0.25))} style={s.stepBtn}>
+                <Text style={s.settingText}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
       </View>
-      <Text style={s.graphHint} pointerEvents="none">
-        Tap a star to highlight · tap again to open · drag stars · pinch to zoom
-      </Text>
     </View>
+  );
+}
+
+function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Pressable
+      style={s.setting}
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+    >
+      <Text style={[s.settingText, s.flex]}>{label}</Text>
+      <View style={[s.track, value && s.trackOn]}>
+        <View style={[s.knob, value && s.knobOn]} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -348,7 +513,7 @@ function SearchScreen(p: { vault: Vault; query: string; onQuery: (q: string) => 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
       <View style={s.searchField}>
-        <Text style={s.searchIcon}>⌕</Text>
+        <I.Search size={17} color={C.dim} />
         <TextInput
           autoFocus
           value={p.query}
@@ -361,7 +526,7 @@ function SearchScreen(p: { vault: Vault; query: string; onQuery: (q: string) => 
         />
         {!!p.query && (
           <Pressable onPress={() => p.onQuery('')} hitSlop={10}>
-            <Text style={s.searchIcon}>✕</Text>
+            <I.X size={17} color={C.dim} />
           </Pressable>
         )}
       </View>
@@ -414,7 +579,7 @@ function NoteScreen(p: {
   vault: Vault;
   path: string;
   startInEdit: boolean;
-  onBack: () => void;
+  nav: Nav;
   onLink: (name: string) => void;
   onTag: (tag: string) => void;
   onOpen: (path: string) => void;
@@ -462,8 +627,9 @@ function NoteScreen(p: {
   if (!note)
     return (
       <View style={s.flex}>
-        <TopBar title="" onBack={p.onBack} />
-        <Text style={s.tip}>This note was moved or archived.</Text>
+        <TopBar title="" onSidebar={p.nav.onSidebar} />
+        <Text style={[s.tip, s.flex]}>This note was moved or archived.</Text>
+        <BottomBar {...p.nav} />
       </View>
     );
 
@@ -501,6 +667,12 @@ function NoteScreen(p: {
     change(cur.slice(0, start) + mid + cur.slice(end));
   };
 
+  // Save before going anywhere else.
+  const leave = (fn: () => void) => () => {
+    flush();
+    fn();
+  };
+
   const toggleMode = () => {
     flush();
     p.onSaved();
@@ -518,16 +690,10 @@ function NoteScreen(p: {
   };
 
   return (
-    <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <TopBar
-        title={note.folder ? `${note.folder} / ${note.name}` : note.name}
-        onBack={() => {
-          flush();
-          p.onBack();
-        }}
-      >
-        <RoundBtn label={edit ? '◉' : '✎'} onPress={toggleMode} />
-        <RoundBtn label="⋯" onPress={more} />
+    <KeyboardAvoidingView style={s.flex} behavior="padding">
+      <TopBar title={note.folder ? `${note.folder} / ${note.name}` : note.name} onSidebar={leave(p.nav.onSidebar)}>
+        <IconBtn icon={edit ? I.BookOpen : I.Pencil} onPress={toggleMode} label={edit ? 'Reading view' : 'Edit'} />
+        <IconBtn icon={I.Ellipsis} onPress={more} label="More options" />
       </TopBar>
 
       {edit ? (
@@ -535,7 +701,7 @@ function NoteScreen(p: {
           <TextInput
             value={title}
             onChangeText={setTitle}
-            onEndEditing={commitTitle}
+            onBlur={commitTitle}
             style={[s.inlineTitle, s.padX]}
             placeholder="Untitled"
             placeholderTextColor={C.faint}
@@ -551,8 +717,8 @@ function NoteScreen(p: {
             placeholder="Start writing… use [[ ]] to link notes"
             placeholderTextColor={C.faint}
           />
-          <Pressable onPress={toggleMode} style={[s.doneFab, { bottom: 66 + insets.bottom }]}>
-            <Text style={s.doneFabText}>✓</Text>
+          <Pressable onPress={toggleMode} accessibilityLabel="Done" style={[s.doneFab, { bottom: 66 + insets.bottom }]}>
+            <I.Check size={24} color="#000" />
           </Pressable>
           <ScrollView
             horizontal
@@ -561,27 +727,27 @@ function NoteScreen(p: {
             contentContainerStyle={s.toolbarInner}
             showsHorizontalScrollIndicator={false}
           >
-            {[
-              ['[[ ]]', '[[]]'],
-              ['☐', '\n- [ ] '],
-              ['•', '\n- '],
-              ['H', '\n## '],
-              ['B', '****'],
-              ['#', '#'],
-              ['◷', ' ' + today().time + ' '],
-            ].map(([label, ins]) => (
-              <Pressable key={label} style={s.tool} onPress={() => insert(ins)}>
-                <Text style={s.toolText}>{label}</Text>
-              </Pressable>
+            {(
+              [
+                [I.Brackets, 'Link', '[[]]'],
+                [I.ListChecks, 'Task', '\n- [ ] '],
+                [I.List, 'List', '\n- '],
+                [I.Heading, 'Heading', '\n## '],
+                [I.Bold, 'Bold', '****'],
+                [I.Hash, 'Tag', '#'],
+                [I.Clock, 'Time', ' ' + today().time + ' '],
+              ] as [IconType, string, string][]
+            ).map(([icon, label, ins]) => (
+              <IconBtn key={label} icon={icon} label={label} onPress={() => insert(ins)} />
             ))}
           </ScrollView>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={[s.padX, { paddingBottom: 60 + insets.bottom }]}>
+        <ScrollView style={s.flex} contentContainerStyle={[s.padX, { paddingBottom: 40 }]}>
           <TextInput
             value={title}
             onChangeText={setTitle}
-            onEndEditing={commitTitle}
+            onBlur={commitTitle}
             style={s.inlineTitle}
             placeholder="Untitled"
             placeholderTextColor={C.faint}
@@ -592,7 +758,7 @@ function NoteScreen(p: {
           <Text style={s.sectionLabel}>LOCAL GRAPH</Text>
           {local.nodes.length > 1 ? (
             <View style={s.localGraph}>
-              <Galaxy graph={local} width={width - 40} height={220} focus={p.path} />
+              <Galaxy graph={local} width={width - 42} height={240} focus={p.path} />
             </View>
           ) : (
             <Text style={s.muted}>No links yet. Type [[ ]] to connect this note.</Text>
@@ -604,35 +770,28 @@ function NoteScreen(p: {
 
           <Pressable onPress={() => setShowUnlinked(!showUnlinked)} style={{ marginTop: 20 }}>
             <Text style={s.sectionLabel}>
-              {showUnlinked ? '▾' : '▸'} UNLINKED MENTIONS · {ment.unlinked.length}
+              {showUnlinked ? '−' : '+'} UNLINKED MENTIONS · {ment.unlinked.length}
             </Text>
           </Pressable>
           {showUnlinked && ment.unlinked.map(mentionRow)}
         </ScrollView>
       )}
+      {!edit && <BottomBar {...p.nav} />}
     </KeyboardAvoidingView>
   );
 }
 
 /* ---------------- Bits ---------------- */
 
-function TopBar({ title, onBack, children }: { title: string; onBack: () => void; children?: React.ReactNode }) {
+function TopBar({ title, onSidebar, children }: { title: string; onSidebar: () => void; children?: React.ReactNode }) {
   return (
     <View style={s.topBar}>
-      <RoundBtn label="‹" onPress={onBack} />
+      <IconBtn icon={I.PanelLeft} onPress={onSidebar} label="Open sidebar" />
       <Text style={s.topTitle} numberOfLines={1}>
         {title}
       </Text>
       {children}
     </View>
-  );
-}
-
-function RoundBtn({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} hitSlop={8} style={({ pressed }) => [s.round, pressed && s.pressed]}>
-      <Text style={s.roundText}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -643,36 +802,8 @@ const s = StyleSheet.create({
   padX: { paddingHorizontal: 20 },
   pressed: { backgroundColor: '#141414' },
 
-  vaultHead: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 12 },
-  vaultName: { color: C.text, fontSize: 26, fontWeight: '700', letterSpacing: -0.4 },
-  vaultSub: { color: C.dim, fontSize: 13, marginTop: 2 },
 
-  searchPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginHorizontal: 16,
-    marginBottom: 14,
-    backgroundColor: C.card,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.line,
-    paddingHorizontal: 14,
-    height: 44,
-  },
-  searchIcon: { color: C.dim, fontSize: 17 },
-  searchPlaceholder: { color: C.faint, fontSize: 15 },
 
-  explorerHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: C.line,
-  },
-  headIcon: { color: C.dim, fontSize: 16 },
   sectionLabel: { color: C.dim, fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2, marginBottom: 8 },
   inlineInput: {
     marginHorizontal: 20,
@@ -684,27 +815,10 @@ const s = StyleSheet.create({
     paddingVertical: 8,
   },
 
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 42, paddingRight: 16 },
-  caret: { color: C.dim, width: 18, fontSize: 12 },
-  folderName: { flex: 1, color: C.text, fontSize: 15.5, fontWeight: '600' },
-  fileName: { flex: 1, color: '#c9c9c9', fontSize: 15.5 },
   count: { color: C.faint, fontSize: 12 },
   tip: { color: C.faint, fontSize: 12, textAlign: 'center', marginTop: 24, paddingHorizontal: 30 },
   muted: { color: C.faint, fontSize: 13 },
 
-  graphTop: { position: 'absolute', top: 10, left: 20 },
-  graphHint: {
-    position: 'absolute',
-    bottom: 14,
-    alignSelf: 'center',
-    color: C.dim,
-    fontSize: 11.5,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
 
   searchField: {
     flexDirection: 'row',
@@ -727,19 +841,7 @@ const s = StyleSheet.create({
   excerpt: { color: C.dim, fontSize: 13.5, lineHeight: 19, marginTop: 6 },
   mark: { color: '#000', backgroundColor: '#e6e6e6', fontWeight: '600' },
 
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
   topTitle: { flex: 1, color: C.dim, fontSize: 13, textAlign: 'center' },
-  round: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.line,
-  },
-  roundText: { color: C.text, fontSize: 20 },
 
   inlineTitle: { color: C.text, fontSize: 30, fontWeight: '700', letterSpacing: -0.5, paddingTop: 8, paddingBottom: 6 },
   editor: { flex: 1, color: C.text, fontSize: 17, lineHeight: 26, paddingHorizontal: 20, paddingTop: 6 },
@@ -757,33 +859,33 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  doneFabText: { color: '#000', fontSize: 24, fontWeight: '700' },
   toolbar: { flexGrow: 0, backgroundColor: '#000', borderTopWidth: 1, borderTopColor: C.line },
-  toolbarInner: { paddingHorizontal: 8, paddingVertical: 8, gap: 6 },
-  tool: {
-    minWidth: 46,
-    height: 40,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-    backgroundColor: C.card,
-  },
-  toolText: { color: C.text, fontSize: 16, fontWeight: '600' },
 
-  bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: '#000',
-    borderTopWidth: 1,
-    borderTopColor: C.line,
-    paddingTop: 8,
-  },
-  barItem: { alignItems: 'center', width: 60 },
-  barIcon: { color: C.faint, fontSize: 19 },
-  barLabel: { color: C.faint, fontSize: 10.5, fontWeight: '600', marginTop: 2 },
-  barOn: { color: C.text },
-  barNew: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  barNewText: { color: '#000', fontSize: 26, fontWeight: '400', marginTop: -2 },
+
+  iconBtn: { width: 42, height: 42, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  iconBtnOn: { backgroundColor: '#1a1a1a' },
+  topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, height: 48, borderBottomWidth: 1, borderBottomColor: C.line },
+  bar: { flexDirection: 'row', justifyContent: 'space-around', backgroundColor: '#000', borderTopWidth: 1, borderTopColor: C.line, paddingTop: 5 },
+  toolbarInner: { paddingHorizontal: 8, paddingVertical: 4, gap: 4 },
+
+  sidebar: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#050505', borderRightWidth: 1, borderRightColor: C.line },
+  ribbon: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 8, height: 48, borderBottomWidth: 1, borderBottomColor: C.line },
+  explorerHead: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingVertical: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', height: 36, marginHorizontal: 8, paddingHorizontal: 8, borderRadius: 6 },
+  guide: { width: 1, height: 36, backgroundColor: '#242424', marginLeft: 6, marginRight: 13 },
+  folderName: { flex: 1, color: '#c4c4c4', fontSize: 15, marginLeft: 6 },
+  fileName: { flex: 1, color: '#a3a3a3', fontSize: 15, marginLeft: 6 },
+  vaultFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, height: 48, borderTopWidth: 1, borderTopColor: C.line },
+  vaultName: { color: C.text, fontSize: 15, fontWeight: '600' },
+
+  settings: { position: 'absolute', top: 10, right: 10, width: 230, backgroundColor: 'rgba(8,8,8,0.95)', borderWidth: 1, borderColor: '#2a2a2a', borderRadius: 10, padding: 12 },
+  settingsInput: { color: C.text, fontSize: 14, backgroundColor: '#141414', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 6 },
+  setting: { flexDirection: 'row', alignItems: 'center', height: 40 },
+  settingText: { color: '#c9c9c9', fontSize: 14 },
+  stepBtn: { width: 28, height: 28, borderRadius: 6, backgroundColor: '#1c1c1c', alignItems: 'center', justifyContent: 'center' },
+  stepValue: { color: C.dim, fontSize: 13, width: 48, textAlign: 'center' },
+  track: { width: 38, height: 22, borderRadius: 11, backgroundColor: '#2a2a2a', padding: 3 },
+  trackOn: { backgroundColor: '#e6e6e6' },
+  knob: { width: 16, height: 16, borderRadius: 8, backgroundColor: '#8c8c8c' },
+  knobOn: { backgroundColor: '#000', marginLeft: 16 },
 });

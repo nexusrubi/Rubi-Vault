@@ -1,7 +1,14 @@
 # Rubi Vault
 
-An Obsidian vault set up for phones (Android and iOS) and for AI assistants.
+A Markdown notes vault with its own phone app and an MCP server for AI assistants.
 
-- Open it in Obsidian on Android, iPhone, iPad or desktop. See `04-Resources/Mobile Setup.md`.
-- AI assistants: read `AGENTS.md` (also copied to `CLAUDE.md`).
-- Start with `00-Inbox/Welcome.md`.
+| Part | Where |
+|---|---|
+| Android and iOS app | [`app/`](app/README.md) |
+| MCP server for ChatGPT, Claude and others | [`mcp/`](mcp/README.md) |
+| Notes | `00-Inbox` to `05-Archive`, `AI`, `Templates` |
+| Rules for AI assistants | `AGENTS.md` (also `CLAUDE.md`) |
+
+The notes also open in Obsidian. See `04-Resources/Mobile Setup.md`.
+
+![Graph view](app/screenshot-graph.png)

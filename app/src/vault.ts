@@ -78,7 +78,14 @@ export function renameNote(path: string, newName: string) {
   const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
   const target = folder + clean + '.md';
   if (target === path || noteExists(target)) return path;
+  const oldName = path.split('/').pop()!.slice(0, -3);
   fileAt(path).rename(clean + '.md');
+  // Keep every [[link]] pointing at the renamed note.
+  const link = new RegExp(`\\[\\[${oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\]|#])`, 'gi');
+  for (const n of loadVault().notes) {
+    const next = n.text.replace(link, () => '[[' + clean);
+    if (next !== n.text) saveNote(n.path, next);
+  }
   return target;
 }
 

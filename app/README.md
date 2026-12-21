@@ -5,6 +5,9 @@ A Markdown notes app for Android and iOS. Notes are plain `.md` files stored on 
 ## Features
 - Folders, notes, and an **Edit / Read** toggle
 - `[[Wiki links]]` you can tap; a link to a missing note creates it
+- Slide-out sidebar with a file tree and search, plus back and forward buttons
+- Graph view: notes orbit a black hole in a Milky Way drawn from about 600,000 particles (`scripts/make_galaxy.py`)
+- Renaming a note updates the links that point to it
 - "Linked from" list (backlinks) under every note
 - Tappable checkboxes, #tags, headings, bold, italic, code, quotes
 - **Today** button for daily notes (`01-Daily/YYYY-MM-DD`) from `Templates/Daily`

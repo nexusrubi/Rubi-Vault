@@ -1,6 +1,7 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, View } from 'react-native';
-import Svg, { Circle, Defs, G, Line, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PanResponder, Platform, View } from 'react-native';
+import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
+import { Space } from './Space';
 import { GNode, Graph, Velocity, bounds, step } from './graph';
 
 type Props = {
@@ -11,176 +12,29 @@ type Props = {
   interactive?: boolean;
   focus?: string;
   onOpen?: (id: string) => void;
+  /** Graph settings */
+  labels?: boolean;
+  nodeScale?: number;
+  space?: boolean;
 };
-
-/* ---------- Milky Way particles ---------- */
-
-type Dust = { x: number; y: number; r: number; o: number; c: string };
-
-function rng(seed: number) {
-  let s = seed;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
-}
-
-const CORE = ['#fff8ec', '#ffe9c7', '#ffd9a8', '#fff2dc'];
-const ARM = ['#ffffff', '#e8efff', '#cfdcff', '#b4c8ff', '#dfe6ff'];
-const NEBULA = ['#ff9ec4', '#ffb3d1', '#f08ab8'];
-
-/** Milky-Way particle field: bulge, spiral arms, dust lanes and star-forming clumps, in rings that spin at different speeds. */
-function makeGalaxy(R: number, count: number, seed = 3): Dust[][] {
-  const rnd = rng(seed);
-  const rings: Dust[][] = [[], [], [], []];
-  const ringOf = (r: number) => (r < 0.22 ? 0 : r < 0.45 ? 1 : r < 0.7 ? 2 : 3);
-  const arms = 4;
-  const armAngle = (arm: number, t: number) => (arm / arms) * Math.PI * 2 + t * 5.2;
-  const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
-  // bulge
-  for (let i = 0; i < count * 0.28; i++) {
-    const r = Math.abs(gauss()) * 0.2;
-    const a = rnd() * Math.PI * 2;
-    rings[0].push({ x: Math.cos(a) * r * R, y: Math.sin(a) * r * R, r: 0.4 + rnd() * 1.1, o: 0.35 + rnd() * 0.6, c: CORE[Math.floor(rnd() * CORE.length)] });
-  }
-  // arms
-  for (let i = 0; i < count * 0.62; i++) {
-    const t = 0.12 + Math.pow(rnd(), 0.8) * 0.9;
-    const arm = Math.floor(rnd() * arms);
-    const a = armAngle(arm, t) + gauss() * (0.18 + t * 0.22);
-    const r = t + gauss() * 0.03;
-    const bright = rnd() < 0.08;
-    rings[ringOf(r)].push({ x: Math.cos(a) * r * R, y: Math.sin(a) * r * R, r: bright ? 1.3 + rnd() * 1.0 : 0.45 + rnd() * 0.95, o: (1 - t * 0.35) * (0.5 + rnd() * 0.5), c: ARM[Math.floor(rnd() * ARM.length)] });
-  }
-  // star-forming clumps along the arms
-  for (let k = 0; k < 14; k++) {
-    const t = 0.3 + rnd() * 0.6;
-    const arm = Math.floor(rnd() * arms);
-    const a0 = armAngle(arm, t);
-    for (let j = 0; j < 9; j++) {
-      const a = a0 + gauss() * 0.05;
-      const r = t + gauss() * 0.015;
-      rings[ringOf(r)].push({ x: Math.cos(a) * r * R, y: Math.sin(a) * r * R, r: 0.6 + rnd() * 1.4, o: 0.25 + rnd() * 0.5, c: NEBULA[Math.floor(rnd() * NEBULA.length)] });
-    }
-  }
-  // dark dust lanes trail just inside each arm
-  for (let i = 0; i < count * 0.06; i++) {
-    const t = 0.18 + rnd() * 0.7;
-    const arm = Math.floor(rnd() * arms);
-    const a = armAngle(arm, t) - 0.22 + gauss() * 0.06;
-    rings[ringOf(t)].push({ x: Math.cos(a) * t * R, y: Math.sin(a) * t * R, r: 1.5 + rnd() * 2.5, o: 0.35 + rnd() * 0.35, c: '#000000' });
-  }
-  // extra fine dust that gives the arms their milky haze
-  for (let i = 0; i < count * 0.5; i++) {
-    const t = 0.15 + rnd() * 0.85;
-    const arm = Math.floor(rnd() * arms);
-    const a = armAngle(arm, t) + gauss() * (0.25 + t * 0.2);
-    rings[ringOf(t)].push({ x: Math.cos(a) * t * R, y: Math.sin(a) * t * R, r: 0.25 + rnd() * 0.35, o: 0.12 + rnd() * 0.25, c: t < 0.3 ? '#ffe9cc' : '#dfe6ff' });
-  }
-  // faint halo stars
-  for (let i = 0; i < count * 0.08; i++) {
-    const r = 0.3 + rnd() * 0.9;
-    const a = rnd() * Math.PI * 2;
-    rings[3].push({ x: Math.cos(a) * r * R, y: Math.sin(a) * r * R, r: 0.3 + rnd() * 0.5, o: 0.15 + rnd() * 0.3, c: '#ffffff' });
-  }
-  return rings;
-}
-
-/** The black hole, built only from particles (units: shadow radius = 1.3). */
-type Hole = { disk: Dust[]; inflow: Dust[]; lensed: Dust[]; photon: Dust[]; front: Dust[]; halo: Dust[] };
-const HOT = ['#ffffff', '#fff6e0', '#ffe2b0', '#ffc77a', '#ffa552', '#ff8a3d'];
-function makeHole(scale: number): Hole {
-  const rnd = rng(29);
-  const n = (k: number) => Math.round(k * scale);
-  const pick = (r: number) => HOT[Math.min(HOT.length - 1, Math.floor(((r - 1.5) / 3) * HOT.length + rnd() * 1.5))];
-  // accretion disk: dense and white-hot inside, thinning and cooling outward (spins as a flat ring)
-  const disk = Array.from({ length: n(1500) }, () => {
-    const r = 1.55 + Math.pow(rnd(), 1.7) * 3.1;
-    const a = rnd() * Math.PI * 2;
-    return { x: Math.cos(a) * r, y: Math.sin(a) * r, r: 0.035 + rnd() * 0.055, o: (1 - (r - 1.55) / 3.4) * (0.45 + rnd() * 0.55), c: pick(r) };
-  });
-  // matter spiralling in, on two trailing arms (spins faster)
-  const inflow = Array.from({ length: n(420) }, () => {
-    const u = rnd();
-    const r = 1.5 + u * 4.2;
-    const arm = rnd() < 0.5 ? 0 : Math.PI;
-    const a = arm + Math.log(r) * 2.6 + (rnd() - 0.5) * 0.35;
-    return { x: Math.cos(a) * r, y: Math.sin(a) * r, r: 0.028 + rnd() * 0.045, o: (1 - u) * (0.35 + rnd() * 0.5), c: pick(r) };
-  });
-  // gravitationally lensed far side of the disk: a bright halo hugging the shadow, densest top and bottom
-  const lensed: Dust[] = [];
-  while (lensed.length < n(950)) {
-    const a = rnd() * Math.PI * 2;
-    const weight = 0.35 + 0.65 * Math.abs(Math.sin(a));
-    if (rnd() > weight) continue;
-    const r = 1.42 + Math.pow(rnd(), 2) * 0.55 * (0.6 + Math.abs(Math.sin(a)));
-    lensed.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, r: 0.025 + rnd() * 0.035, o: (0.45 + rnd() * 0.55) * (1 - (r - 1.42) / 0.9), c: HOT[Math.floor(rnd() * 4)] });
-  }
-  // photon ring: a razor-thin circle of white light at the edge of the shadow
-  const photon = Array.from({ length: n(520) }, () => {
-    const a = rnd() * Math.PI * 2;
-    const r = 1.33 + (rnd() - 0.5) * 0.035;
-    return { x: Math.cos(a) * r, y: Math.sin(a) * r, r: 0.02 + rnd() * 0.025, o: 0.7 + rnd() * 0.3, c: '#ffffff' };
-  });
-  // near side of the disk crossing in front of the shadow; brighter on the left (Doppler beaming)
-  const front: Dust[] = [];
-  while (front.length < n(900)) {
-    const r = 1.55 + Math.pow(rnd(), 1.6) * 3.0;
-    const a = rnd() * Math.PI; // lower half only
-    const x = Math.cos(a) * r;
-    const y = Math.sin(a) * r * 0.26;
-    const beam = 0.55 + 0.45 * (-x / r);
-    if (rnd() > 0.35 + beam * 0.65) continue;
-    front.push({ x, y, r: 0.032 + rnd() * 0.05, o: Math.min(1, beam * (1 - (r - 1.55) / 3.4) * (0.6 + rnd() * 0.5)), c: pick(r) });
-  }
-  // faint warm haze of scattered light around everything
-  const halo = Array.from({ length: n(380) }, () => {
-    const r = 2 + Math.pow(rnd(), 0.7) * 5.5;
-    const a = rnd() * Math.PI * 2;
-    return { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.75, r: 0.02 + rnd() * 0.035, o: 0.08 + rnd() * 0.22 * (1 - r / 8), c: HOT[1 + Math.floor(rnd() * 5)] };
-  });
-  return { disk, inflow, lensed, photon, front, halo };
-}
-
-function makeStars(w: number, h: number, count: number) {
-  const rnd = rng(11);
-  return Array.from({ length: count }, () => ({ x: rnd() * w, y: rnd() * h, r: rnd() * 0.9 + 0.2, o: rnd() * 0.5 + 0.1 }));
-}
-
-/** Memoised so React skips the thousands of dots; only the parent rotation changes each frame. */
-const DustLayer = memo(function DustLayer({ dust }: { dust: Dust[] }) {
-  return (
-    <>
-      {dust.map((d, i) => (
-        <Circle key={i} cx={d.x} cy={d.y} r={d.r} fill={d.c} opacity={d.o} />
-      ))}
-    </>
-  );
-});
-
-const StarLayer = memo(function StarLayer({ stars }: { stars: { x: number; y: number; r: number; o: number }[] }) {
-  return (
-    <>
-      {stars.map((s, i) => (
-        <Circle key={i} cx={s.x} cy={s.y} r={s.r} fill="#fff" opacity={s.o} />
-      ))}
-    </>
-  );
-});
 
 /* ---------- Component ---------- */
 
-const v0 = (z: number) => Math.min(Math.max(z, 0.6), 2.5);
 const radius = (n: GNode) => 2.6 + Math.sqrt(n.deg) * 1.9;
 
-export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Props) {
+export function Galaxy({ graph, width, height, interactive, focus, onOpen, labels = true, nodeScale = 1, space = true }: Props) {
+  const clearance = Math.min(width, height) * (interactive ? 0.17 : 0.2);
   const fit = useMemo(() => {
     const b = bounds(graph);
-    const pad = interactive ? 60 : 26;
-    const s = Math.min(
-      (width - pad * 2) / Math.max(b.maxX - b.minX, 1),
-      (height - pad * 2) / Math.max(b.maxY - b.minY, 1),
-      5,
-    );
-    return { s, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 };
-  }, [graph, width, height, interactive]);
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    // Scale each axis so every star, pushed out by the black hole, still lands on screen.
+    const axis = (half: number, span: number) => Math.max(half - clearance, 24) / Math.max(span / 2, 1);
+    const ax = axis(width / 2 - (interactive ? 40 : 16), b.maxX - b.minX);
+    const ay = axis(height / 2 - (interactive ? 90 : 18), b.maxY - b.minY);
+    const s = Math.min(ax, ay, 5);
+    return { cx, cy, sx: Math.min(ax, s * 1.8), sy: Math.min(ay, s * 1.8) };
+  }, [graph, width, height, interactive, clearance]);
 
   // Live copy of node positions for the simulation.
   const sim = useRef<{ nodes: GNode[]; vel: Velocity; alpha: number; born: number }>(null as any);
@@ -193,6 +47,8 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
   const [, setFrame] = useState(0);
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
   const [selected, setSelected] = useState<number | null>(null);
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
   const viewRef = useRef(view);
   viewRef.current = view;
   const drag = useRef<{ idx: number; x: number; y: number; z: number; dist: number; moved: boolean }>({
@@ -205,7 +61,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
   useEffect(() => {
     let raf = 0;
     let last = 0;
-    const fps = interactive ? 40 : 24;
+    const fps = interactive ? 40 : 20;
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
       if (t - last < 1000 / fps) return;
@@ -232,20 +88,19 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
     return () => cancelAnimationFrame(raf);
   }, [graph, fit, interactive]);
 
-  const clear = Math.min(width, height) * (interactive ? 0.17 : 0.2) * v0(view.z);
   const toScreen = (x: number, y: number, v = view) => {
-    const dx = (x - fit.cx) * fit.s * v.z;
-    const dy = (y - fit.cy) * fit.s * v.z;
+    const dx = (x - fit.cx) * fit.sx * v.z;
+    const dy = (y - fit.cy) * fit.sy * v.z;
     const d = Math.hypot(dx, dy) || 1;
-    const k = (d + clear) / d; // keep every star outside the black hole
+    const k = (d + clearance * v.z) / d; // keep every star outside the black hole
     return { x: width / 2 + dx * k + v.x, y: height / 2 + dy * k + v.y };
   };
   const toWorld = (px: number, py: number, v = viewRef.current) => {
     const sx = px - width / 2 - v.x;
     const sy = py - height / 2 - v.y;
     const D = Math.hypot(sx, sy) || 1;
-    const k = Math.max(D - clear, 1) / D;
-    return { x: (sx * k) / (fit.s * v.z) + fit.cx, y: (sy * k) / (fit.s * v.z) + fit.cy };
+    const k = Math.max(D - clearance * v.z, 1) / D;
+    return { x: (sx * k) / (fit.sx * v.z) + fit.cx, y: (sy * k) / (fit.sy * v.z) + fit.cy };
   };
 
   const nodes = sim.current.nodes;
@@ -315,7 +170,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
           drag.current.idx = -1;
           if (moved) return;
           if (idx < 0) return setSelected(null);
-          if (selected === idx && !graph.nodes[idx].ghost) onOpen?.(graph.nodes[idx].id);
+          if (selected === idx && !graph.nodes[idx].ghost) openRef.current?.(graph.nodes[idx].id);
           else setSelected(idx);
         },
       }),
@@ -323,16 +178,9 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
     [interactive, graph, selected, fit, width, height],
   );
 
-  // Galaxy sized to the screen, centred on the black hole.
-  const R = Math.min(width, height) * (interactive ? 0.7 : 0.75);
-  const galaxy = useMemo(() => makeGalaxy(R, interactive ? 2600 : 1000), [R, interactive]);
-  const bh = useMemo(() => makeHole(interactive ? 1 : 0.5), [interactive]);
-  const gz = Math.min(Math.max(view.z, 0.5), 3);
-  const stars = useMemo(() => makeStars(width, height, interactive ? 140 : 50), [width, height, interactive]);
   const now = Date.now() / 1000;
-  const core = { x: width / 2 + view.x, y: height / 2 + view.y };
   const zoom = view.z;
-  const hole = clear * 0.42;
+  const grow = Math.min(Math.max(zoom, 0.8), 1.8) * nodeScale * (interactive ? 1 : 0.85);
 
   return (
     <View
@@ -341,60 +189,18 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
       onLayout={() => box.current?.measureInWindow((x: number, y: number) => (origin.current = { x, y }))}
       {...responder.panHandlers}
     >
-      <Svg width={width} height={height}>
-        <Defs>
-          <RadialGradient id="halo" cx="50%" cy="50%" r="50%">
-            <Stop offset="0" stopColor="#dfe6ff" stopOpacity="0.14" />
-            <Stop offset="0.5" stopColor="#8fa6ff" stopOpacity="0.05" />
-            <Stop offset="1" stopColor="#000" stopOpacity="0" />
-          </RadialGradient>
-          <RadialGradient id="bulge" cx="50%" cy="50%" r="50%">
-            <Stop offset="0" stopColor="#fff4e0" stopOpacity="1" />
-            <Stop offset="0.25" stopColor="#ffd59e" stopOpacity="0.6" />
-            <Stop offset="0.6" stopColor="#ff9f6b" stopOpacity="0.12" />
-            <Stop offset="1" stopColor="#000" stopOpacity="0" />
-          </RadialGradient>
-          <RadialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
-            <Stop offset="0" stopColor="#fff" stopOpacity="0.45" />
-            <Stop offset="1" stopColor="#fff" stopOpacity="0" />
-          </RadialGradient>
-        </Defs>
-        <Rect x={0} y={0} width={width} height={height} fill="#000" />
-        <StarLayer stars={stars} />
-
-        {/* Milky Way: a tilted disk whose rings spin at different speeds, inner fastest. */}
-        <G transform={`translate(${core.x} ${core.y}) scale(${gz}) rotate(-22) scale(1 0.58)`}>
-          <Circle cx={0} cy={0} r={R * 1.15} fill="url(#halo)" />
-          {galaxy.map((ring, i) => (
-            <G key={i} transform={`rotate(${((now * [7, 4.2, 2.6, 1.6][i]) % 360).toFixed(2)})`}>
-              <DustLayer dust={ring} />
-            </G>
-          ))}
-          <Circle cx={0} cy={0} r={R * 0.34} fill="url(#bulge)" opacity={0.7} />
-        </G>
-
-        {/* Black hole, all particles: haze, spinning disk and inflow behind, shadow, lensed light, photon ring, then the near side of the disk */}
-        <G transform={`translate(${core.x} ${core.y}) scale(${hole}) rotate(-8)`}>
-          <DustLayer dust={bh.halo} />
-          <G transform={`scale(1 0.26) rotate(${((now * 38) % 360).toFixed(1)})`}>
-            <DustLayer dust={bh.disk} />
-          </G>
-          <G transform={`scale(1 0.26) rotate(${((now * 70) % 360).toFixed(1)})`}>
-            <DustLayer dust={bh.inflow} />
-          </G>
-          <Circle cx={0} cy={0} r={1.3} fill="#000" />
-          <G transform={`rotate(${(Math.sin(now * 0.7) * 2).toFixed(2)})`}>
-            <DustLayer dust={bh.lensed} />
-          </G>
-          <G opacity={0.85 + 0.15 * Math.sin(now * 3)}>
-            <DustLayer dust={bh.photon} />
-          </G>
-          <G transform={`translate(${(Math.sin(now * 1.3) * 0.04).toFixed(3)} 0)`}>
-            <DustLayer dust={bh.front} />
-          </G>
-        </G>
-
-        {/* Links */}
+      {space && (
+        <Space
+          width={width}
+          height={height}
+          x={width / 2 + view.x}
+          y={height / 2 + view.y}
+          zoom={zoom}
+          radius={Math.min(width, height) * (interactive ? 0.95 : 0.9)}
+          shadow={clearance * 0.42}
+        />
+      )}
+      <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
         {graph.edges.map((e, i) => {
           const a = toScreen(nodes[e.a].x, nodes[e.a].y);
           const b = toScreen(nodes[e.b].x, nodes[e.b].y);
@@ -407,14 +213,14 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
               x2={b.x}
               y2={b.y}
               stroke="#ffffff"
-              strokeOpacity={lit ? 0.75 : neighbours ? 0.05 : 0.18}
-              strokeWidth={lit ? 1.4 : 0.7}
+              strokeOpacity={lit ? 0.8 : neighbours ? 0.08 : 0.28}
+              strokeWidth={lit ? 1.4 : 0.8}
             />
           );
         })}
 
         {/* Sparks travelling along links */}
-        {graph.edges.slice(0, 200).map((e, i) => {
+        {graph.edges.slice(0, 150).map((e, i) => {
           const lit = neighbours && (e.a === neighbours.idx || e.b === neighbours.idx);
           if (neighbours && !lit) return null;
           const t = (now * (lit ? 0.6 : 0.25) + i * 0.618) % 1;
@@ -425,60 +231,54 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen }: Pro
               key={'p' + i}
               cx={a.x + (b.x - a.x) * t}
               cy={a.y + (b.y - a.y) * t}
-              r={lit ? 2 : 1.2}
+              r={lit ? 1.8 : 1.1}
               fill="#fff"
-              opacity={Math.sin(Math.PI * t) * (lit ? 1 : 0.6)}
+              opacity={Math.sin(Math.PI * t) * (lit ? 1 : 0.7)}
             />
           );
         })}
 
-        {/* Notes as stars */}
+        {/* Notes: flat dots, bigger with more links */}
         {nodes.map((n, i) => {
           const p = toScreen(n.x, n.y);
-          const r = radius(n) * Math.min(Math.max(zoom, 0.8), 1.8) * (interactive ? 1 : 0.85);
-          const dim = neighbours && !neighbours.set.has(i);
           const isSel = neighbours?.idx === i;
-          const c = n.ghost ? '#555' : '#e6e6e6';
-          const twinkle = 0.85 + 0.15 * Math.sin(now * 2 + i);
-          const filled = isSel || n.deg >= 4;
+          const r = radius(n) * grow * (isSel ? 1.4 : 1);
           return (
-            <G key={n.id} opacity={dim ? 0.18 : twinkle}>
-              <Circle cx={p.x} cy={p.y} r={r * 3.4} fill="url(#nodeGlow)" opacity={isSel ? 0.9 : 0.35} />
-              <Circle
-                cx={p.x}
-                cy={p.y}
-                r={isSel ? r * 1.5 : r}
-                fill={filled ? '#fff' : '#000'}
-                stroke={c}
-                strokeWidth={filled ? 0.8 : 1.4}
-              />
+            <G key={n.id} opacity={neighbours && !neighbours.set.has(i) ? 0.25 : 1}>
+              <Circle cx={p.x} cy={p.y} r={r + 2} fill="#000" />
+              <Circle cx={p.x} cy={p.y} r={r} fill={isSel ? '#ffffff' : n.deg ? '#c4c4c4' : '#7a7a7a'} />
+              {isSel && <Circle cx={p.x} cy={p.y} r={r + 4} stroke="#fff" strokeWidth={1} strokeOpacity={0.6} fill="none" />}
             </G>
           );
         })}
 
-        {/* Labels fade in as you zoom, like a map */}
         {interactive &&
+          labels &&
           nodes.map((n, i) => {
-            const near = neighbours?.set.has(i);
-            const base = Math.min(1, Math.max(0, (zoom - 0.9) * 1.6)) + (n.deg >= 3 ? 0.6 : 0);
-            const o = neighbours ? (near ? 1 : 0.1) : Math.min(base, 0.85);
-            if (o < 0.05) return null;
-            const p = toScreen(n.x, n.y);
-            const r = radius(n) * Math.min(Math.max(zoom, 0.8), 1.8);
             const hi = neighbours?.idx === i;
-            return (
+            const o = neighbours ? (neighbours.set.has(i) ? 1 : 0.12) : Math.min(1, 0.35 + zoom * 0.5);
+            const p = toScreen(n.x, n.y);
+            const name = n.name.length > 22 ? n.name.slice(0, 21) + '…' : n.name;
+            const text = (outline: boolean) => (
               <SvgText
-                key={'t' + n.id}
-                x={p.x + r + 6}
-                y={p.y + 4}
-                fill={hi ? '#fff' : '#a8a8a8'}
-                fontSize={hi ? 14 : 11.5}
-                fontWeight={hi ? '700' : '400'}
-                fontFamily="System, -apple-system, Roboto, sans-serif"
-                opacity={o}
+                x={p.x}
+                y={p.y + radius(n) * grow * (hi ? 1.4 : 1) + 14}
+                textAnchor="middle"
+                fontSize={hi ? 13.5 : 11.5}
+                fontWeight={hi ? '700' : '500'}
+                fontFamily={Platform.OS === 'ios' ? 'System' : 'sans-serif'}
+                fill={outline ? '#000' : hi ? '#fff' : '#dcdcdc'}
+                stroke={outline ? '#000' : 'none'}
+                strokeWidth={outline ? 3 : 0}
               >
-                {n.name.length > 24 ? n.name.slice(0, 23) + '…' : n.name}
+                {name}
               </SvgText>
+            );
+            return (
+              <G key={'t' + n.id} opacity={o}>
+                {text(true)}
+                {text(false)}
+              </G>
             );
           })}
       </Svg>

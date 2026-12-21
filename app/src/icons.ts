@@ -1,0 +1,27 @@
+// One import per icon keeps the rest of the icon set out of the app.
+export { default as Archive } from 'lucide-react-native/icons/archive';
+export { default as Bold } from 'lucide-react-native/icons/bold';
+export { default as BookOpen } from 'lucide-react-native/icons/book-open';
+export { default as Brackets } from 'lucide-react-native/icons/brackets';
+export { default as Calendar } from 'lucide-react-native/icons/calendar';
+export { default as Check } from 'lucide-react-native/icons/check';
+export { default as ChevronDown } from 'lucide-react-native/icons/chevron-down';
+export { default as ChevronLeft } from 'lucide-react-native/icons/chevron-left';
+export { default as ChevronRight } from 'lucide-react-native/icons/chevron-right';
+export { default as ChevronsDownUp } from 'lucide-react-native/icons/chevrons-down-up';
+export { default as Clock } from 'lucide-react-native/icons/clock';
+export { default as Ellipsis } from 'lucide-react-native/icons/ellipsis';
+export { default as Files } from 'lucide-react-native/icons/files';
+export { default as FolderPlus } from 'lucide-react-native/icons/folder-plus';
+export { default as Hash } from 'lucide-react-native/icons/hash';
+export { default as Heading } from 'lucide-react-native/icons/heading';
+export { default as List } from 'lucide-react-native/icons/list';
+export { default as ListChecks } from 'lucide-react-native/icons/list-checks';
+export { default as PanelLeft } from 'lucide-react-native/icons/panel-left';
+export { default as Pencil } from 'lucide-react-native/icons/pencil';
+export { default as Plus } from 'lucide-react-native/icons/plus';
+export { default as Search } from 'lucide-react-native/icons/search';
+export { default as Sliders } from 'lucide-react-native/icons/sliders-horizontal';
+export { default as SquarePen } from 'lucide-react-native/icons/square-pen';
+export { default as Waypoints } from 'lucide-react-native/icons/waypoints';
+export { default as X } from 'lucide-react-native/icons/x';
