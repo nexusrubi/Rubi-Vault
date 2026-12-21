@@ -1,4 +1,4 @@
-"""Renders the graph's galaxy and black hole from individual particles (needs numpy + pillow).
+"""Renders the graph's galaxy and starfield from individual particles (needs numpy + pillow).
 
 The app spins these layers on the GPU, so the particle count costs nothing at runtime.
     python3 scripts/make_galaxy.py
@@ -121,57 +121,6 @@ n = 45000   # central bulge
 r = np.abs(rng.normal(0, .10, n)); a = rng.random(n) * 2 * np.pi
 layer(r, a, pick(WARM, n), .015 + .07 * rng.random(n) ** 2, .6 + 1.2 * rng.random(n), EDGES)
 save('milkyway.png', acc[0], 1.25)
-
-# ---------------------------------------------------------------- Black hole
-# Units: the picture spans -6..6 shadow radii.
-B, SPAN = 1100, 6.0
-HOT = hexes('#ffffff', '#fff3dc', '#ffdca8', '#ffb868', '#ff8f3c', '#e8601c', '#a8380c')
-
-
-def heat(r, lo=1.25, hi=5.2):
-    t = np.clip((r - lo) / (hi - lo), 0, 1) ** .7 * (len(HOT) - 1)
-    i = np.minimum(t.astype(int), len(HOT) - 2); f = (t - i)[:, None]
-    return HOT[i] * (1 - f) + HOT[i + 1] * f
-
-
-# accretion disk, seen from above; the app tilts and spins it
-n = 170000
-r = 1.45 + 4.3 * rng.random(n) ** 1.9
-a = rng.random(n) * 2 * np.pi
-swirl = a - 5.5 * np.log(r)
-band = .5 + .22 * np.sin(r * 19) + .16 * np.sin(r * 47 + 1) + .22 * np.sin(2 * swirl) + .14 * np.sin(5 * swirl + r * 6)
-amp = np.clip(band, .06, 1.3) * np.clip((r - 1.45) / .12, 0, 1) * np.clip((5.75 - r) / 2.2, 0, 1) ** 1.4 * (.06 + .34 * rng.random(n) ** 3) * (2.6 / r) ** 1.1
-disk = splat(B, r * np.cos(a) / SPAN, r * np.sin(a) / SPAN, heat(r), amp, .5 + .6 * rng.random(n))
-n = 2200    # bright knots drawn out along their orbit
-r0 = 1.6 + 3.4 * rng.random(n) ** 1.4; a0 = rng.random(n) * 2 * np.pi
-t = np.tile(np.linspace(0, 1, 16), n); r = np.repeat(r0, 16) * (1 + .02 * t); a = np.repeat(a0, 16) + t * np.repeat(.10 + .18 * rng.random(n), 16)
-disk += splat(B, r * np.cos(a) / SPAN, r * np.sin(a) / SPAN, heat(r), .30 * (1 - t) ** 2 * np.clip((5.2 - r) / 2, 0, 1), np.full(len(t), .75))
-save('disk.png', disk, 3.2)
-
-# extra light on the side of the disk turning towards us (Doppler beaming): does not spin
-n = 50000
-r = 1.45 + 3.6 * rng.random(n) ** 1.7; a = np.pi + rng.normal(0, .75, n)
-beamed = splat(B, r * np.cos(a) / SPAN, r * np.sin(a) / SPAN, heat(r * .85), .16 * rng.random(n) ** 2 * np.clip((5 - r) / 2.4, 0, 1), .6 + 1.2 * rng.random(n))
-save('beam.png', beamed, 2.2)
-
-# light bent over and under the shadow, plus the photon ring: does not spin
-n = 80000
-a = rng.random(n) * 2 * np.pi
-top = np.clip(-np.sin(a), 0, 1); low = np.clip(np.sin(a), 0, 1)
-thick = .16 + .62 * top ** 1.3 + .22 * low
-u = rng.random(n) ** 1.8
-r = 1.12 + u * thick
-streak = .55 + .3 * np.sin(u * 26) + .15 * np.sin(u * 61 + 2)
-beam = 1 - .55 * np.cos(a)            # brighter on the side turning towards us
-amp = streak * (1 - u) ** .8 * beam * (.35 + .75 * top + .3 * low) * (.10 + .28 * rng.random(n) ** 2)
-lens = splat(B, r * np.cos(a) / SPAN, r * np.sin(a) / SPAN, heat(1.25 + u * 2.6), amp, .5 + .6 * rng.random(n))
-n = 26000
-a = rng.random(n) * 2 * np.pi; r = 1.045 + rng.normal(0, .010, n)
-lens += splat(B, r * np.cos(a) / SPAN, r * np.sin(a) / SPAN, np.tile(HOT[1], (n, 1)), (.20 + .22 * rng.random(n)) * (1 - .45 * np.cos(a)), np.full(n, .6))
-n = 24000   # scattered glow
-r = 1.1 + rng.exponential(1.0, n); a = rng.random(n) * 2 * np.pi
-lens += splat(B, r * np.cos(a) / SPAN, r * np.sin(a) / SPAN, heat(1.8 + r * .6), .010 * np.clip((5.6 - r) / 3, 0, 1), 4 + 5 * rng.random(n))
-save('lens.png', lens, 1.5)
 
 # ---------------------------------------------------------------- Background stars
 W, H = 900, 1800

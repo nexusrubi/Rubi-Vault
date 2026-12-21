@@ -25,3 +25,6 @@ export { default as Sliders } from 'lucide-react-native/icons/sliders-horizontal
 export { default as SquarePen } from 'lucide-react-native/icons/square-pen';
 export { default as Waypoints } from 'lucide-react-native/icons/waypoints';
 export { default as X } from 'lucide-react-native/icons/x';
+export { default as ArrowUp } from 'lucide-react-native/icons/arrow-up';
+export { default as RotateCcw } from 'lucide-react-native/icons/rotate-ccw';
+export { default as Sparkles } from 'lucide-react-native/icons/sparkles';

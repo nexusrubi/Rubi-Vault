@@ -2,7 +2,13 @@ import type { Note, Vault } from './vault';
 
 export type GNode = { id: string; name: string; folder: string; x: number; y: number; deg: number; ghost?: boolean };
 export type GEdge = { a: number; b: number };
-export type Graph = { nodes: GNode[]; edges: GEdge[] };
+export type Graph = {
+  nodes: GNode[];
+  edges: GEdge[];
+  /** Placed by hand (see look.ts), so physics must not move the notes. */
+  fixed?: boolean;
+  outline?: { x: number; y: number }[][];
+};
 
 const LINK = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
 
@@ -115,7 +121,7 @@ export function step(nodes: GNode[], edges: GEdge[], alpha: number, vel: Velocit
 export function bounds(g: Graph) {
   if (!g.nodes.length) return { minX: -1, minY: -1, maxX: 1, maxY: 1 };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const p of g.nodes) {
+  for (const p of [...g.nodes, ...(g.outline?.flat() ?? [])]) {
     minX = Math.min(minX, p.x);
     minY = Math.min(minY, p.y);
     maxX = Math.max(maxX, p.x);

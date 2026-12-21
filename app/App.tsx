@@ -20,6 +20,8 @@ import { Galaxy } from './src/Galaxy';
 import { Graph, allTags, buildGraph, localGraph } from './src/graph';
 import { Markdown, splitFrontmatter } from './src/Markdown';
 import * as I from './src/icons';
+import { Designer } from './src/DesignerSheet';
+import { Look, arrange, loadLook, saveLook } from './src/look';
 import { C } from './src/theme';
 import {
   NOTE_TEMPLATE,
@@ -59,12 +61,17 @@ function Main() {
   const [vault, setVault] = useState<Vault>(() => loadVault());
   const [panel, setPanel] = useState<Panel>('files');
   const [query, setQuery] = useState('');
-  const [sidebar, setSidebar] = useState(true);
+  const [sidebar, setSidebar] = useState(false);
   const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set(['00-Inbox']));
   // Browser-style history, like tabs in a desktop notes app.
   const [hist, setHist] = useState<{ list: Place[]; at: number }>({ list: [{ kind: 'graph' }], at: 0 });
   const place = hist.list[hist.at];
   const graph = useMemo(() => buildGraph(vault), [vault]);
+  const [look, setLook] = useState<Look>(loadLook);
+  const changeLook = (next: Look) => {
+    setLook(next);
+    saveLook(next);
+  };
   const reload = useCallback(() => setVault(loadVault()), []);
 
   const go = (to: Place) => {
@@ -179,10 +186,14 @@ function Main() {
           onSaved={reload}
         />
       ) : (
-        <>
-          <GraphScreen graph={graph} onOpen={openNote} onSidebar={nav.onSidebar} />
-          <BottomBar {...nav} graphOn />
-        </>
+        <GraphScreen
+          graph={graph}
+          folders={vault.folders}
+          look={look}
+          onLook={changeLook}
+          onOpen={openNote}
+          nav={nav}
+        />
       )}
       <Sidebar open={sidebar} width={Math.min(width * 0.86, 380)} onClose={() => setSidebar(false)}>
         <View style={s.ribbon}>
@@ -225,10 +236,10 @@ type Nav = {
   onGraph: () => void;
 };
 
-function BottomBar(p: Nav & { graphOn?: boolean }) {
+function BottomBar(p: Nav & { graphOn?: boolean; floating?: boolean }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+    <View style={[s.bar, p.floating && s.barFloating, { paddingBottom: Math.max(insets.bottom, 6) }]}>
       <IconBtn icon={I.ChevronLeft} onPress={p.onBack} label="Back" />
       <IconBtn icon={I.ChevronRight} onPress={p.onForward} label="Forward" />
       <IconBtn icon={I.Plus} onPress={p.onNew} label="New note" size={26} bright />
@@ -398,15 +409,23 @@ function FilesScreen(p: {
 
 /* ---------------- Graph ---------------- */
 
-function GraphScreen({ graph, onOpen, onSidebar }: { graph: Graph; onOpen: (p: string) => void; onSidebar: () => void }) {
+function GraphScreen(p: {
+  graph: Graph;
+  folders: string[];
+  look: Look;
+  onLook: (l: Look) => void;
+  onOpen: (path: string) => void;
+  nav: Nav;
+}) {
+  const { graph, look } = p;
   const { width } = useWindowDimensions();
   const [h, setH] = useState(0);
-  const [settings, setSettings] = useState(false);
+  const [panel, setPanel] = useState<'settings' | 'designer' | null>(null);
+  const [covered, setCovered] = useState(0);
+  const [bare, setBare] = useState(false); // controls hidden: nothing but the graph
   const [filter, setFilter] = useState('');
   const [orphans, setOrphans] = useState(true);
-  const [labels, setLabels] = useState(true);
-  const [space, setSpace] = useState(true);
-  const [size, setSize] = useState(1);
+  const change = (c: Partial<Look>) => p.onLook({ ...look, ...c });
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -422,17 +441,53 @@ function GraphScreen({ graph, onOpen, onSidebar }: { graph: Graph; onOpen: (p: s
     );
     return { nodes, edges };
   }, [graph, filter, orphans]);
+  const placed = useMemo(() => arrange(shown, look), [shown, look.shape, look.strokes]);
 
   return (
-    <View style={s.flex}>
-      <TopBar title="Graph view" onSidebar={onSidebar}>
-        <IconBtn icon={I.Sliders} on={settings} onPress={() => setSettings(!settings)} label="Graph settings" />
-      </TopBar>
-      <View style={s.flex} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
-        {h > 0 && (
-          <Galaxy graph={shown} width={width} height={h} interactive onOpen={onOpen} labels={labels} nodeScale={size} space={space} />
-        )}
-        {settings && (
+    <View style={s.flex} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
+      {h > 0 && (
+        <Galaxy
+          graph={placed}
+          width={width}
+          height={h}
+          interactive
+          onOpen={p.onOpen}
+          look={look}
+          inset={62}
+          covered={panel === 'designer' ? covered : 0}
+          onTapEmpty={() => (panel ? setPanel(null) : setBare(!bare))}
+        />
+      )}
+      {!bare && (
+        <>
+          <View style={s.graphTop} pointerEvents="box-none">
+            <View style={s.pill}>
+              <IconBtn icon={I.PanelLeft} onPress={p.nav.onSidebar} label="Open sidebar" />
+            </View>
+            <View style={s.flex} pointerEvents="none" />
+            <View style={s.pill}>
+            <IconBtn
+              icon={I.Sparkles}
+              on={panel === 'designer'}
+              bright
+              onPress={() => setPanel(panel === 'designer' ? null : 'designer')}
+              label="AI graph designer"
+            />
+            <IconBtn
+              icon={I.Sliders}
+              on={panel === 'settings'}
+              onPress={() => setPanel(panel === 'settings' ? null : 'settings')}
+              label="Graph settings"
+            />
+            </View>
+          </View>
+          {panel !== 'designer' && <BottomBar {...p.nav} graphOn floating />}
+        </>
+      )}
+      {panel === 'designer' && (
+        <Designer look={look} folders={p.folders} onLook={p.onLook} onHeight={setCovered} onClose={() => setPanel(null)} />
+      )}
+      {panel === 'settings' && (
           <View style={s.settings}>
             <TextInput
               value={filter}
@@ -444,21 +499,20 @@ function GraphScreen({ graph, onOpen, onSidebar }: { graph: Graph; onOpen: (p: s
               style={s.settingsInput}
             />
             <Toggle label="Orphans" value={orphans} onChange={setOrphans} />
-            <Toggle label="Labels" value={labels} onChange={setLabels} />
-            <Toggle label="Galaxy" value={space} onChange={setSpace} />
+            <Toggle label="Labels" value={look.labels} onChange={(labels) => change({ labels })} />
+            <Toggle label="Galaxy" value={look.backdrop === 'galaxy'} onChange={(on) => change({ backdrop: on ? 'galaxy' : 'none' })} />
             <View style={s.setting}>
               <Text style={[s.settingText, s.flex]}>Node size</Text>
-              <Pressable hitSlop={8} onPress={() => setSize((v) => Math.max(0.5, v - 0.25))} style={s.stepBtn}>
+              <Pressable hitSlop={8} onPress={() => change({ nodeSize: Math.max(0.5, look.nodeSize - 0.25) })} style={s.stepBtn}>
                 <Text style={s.settingText}>−</Text>
               </Pressable>
-              <Text style={s.stepValue}>{Math.round(size * 100)}%</Text>
-              <Pressable hitSlop={8} onPress={() => setSize((v) => Math.min(2.5, v + 0.25))} style={s.stepBtn}>
+              <Text style={s.stepValue}>{Math.round(look.nodeSize * 100)}%</Text>
+              <Pressable hitSlop={8} onPress={() => change({ nodeSize: Math.min(3, look.nodeSize + 0.25) })} style={s.stepBtn}>
                 <Text style={s.settingText}>+</Text>
               </Pressable>
             </View>
           </View>
-        )}
-      </View>
+      )}
     </View>
   );
 }
@@ -758,7 +812,7 @@ function NoteScreen(p: {
           <Text style={s.sectionLabel}>LOCAL GRAPH</Text>
           {local.nodes.length > 1 ? (
             <View style={s.localGraph}>
-              <Galaxy graph={local} width={width - 42} height={240} focus={p.path} />
+              <Galaxy graph={local} width={width - 42} height={360} focus={p.path} />
             </View>
           ) : (
             <Text style={s.muted}>No links yet. Type [[ ]] to connect this note.</Text>
@@ -878,7 +932,10 @@ const s = StyleSheet.create({
   vaultFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, height: 48, borderTopWidth: 1, borderTopColor: C.line },
   vaultName: { color: C.text, fontSize: 15, fontWeight: '600' },
 
-  settings: { position: 'absolute', top: 10, right: 10, width: 230, backgroundColor: 'rgba(8,8,8,0.95)', borderWidth: 1, borderColor: '#2a2a2a', borderRadius: 10, padding: 12 },
+  graphTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', gap: 4, padding: 8 },
+  barFloating: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', borderTopWidth: 0 },
+  pill: { flexDirection: 'row', gap: 4, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.6)' },
+  settings: { position: 'absolute', top: 56, right: 10, width: 230, backgroundColor: 'rgba(8,8,8,0.95)', borderWidth: 1, borderColor: '#2a2a2a', borderRadius: 10, padding: 12 },
   settingsInput: { color: C.text, fontSize: 14, backgroundColor: '#141414', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 6 },
   setting: { flexDirection: 'row', alignItems: 'center', height: 40 },
   settingText: { color: '#c9c9c9', fontSize: 14 },
