@@ -215,7 +215,6 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
       onLayout={() => box.current?.measureInWindow((x: number, y: number) => (origin.current = { x, y }))}
       {...responder.panHandlers}
     >
-      {look.backdrop !== 'none' && (
         <Space
           width={width}
           height={height}
@@ -223,9 +222,7 @@ export function Galaxy({ graph, width, height, interactive, focus, onOpen, look 
           y={midY + view.y}
           zoom={zoom}
           radius={Math.max(width, height) * 0.62}
-          galaxy={look.backdrop === 'galaxy'}
         />
-      )}
       <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
         {look.showOutline &&
           graph.outline?.map((st, i) => (

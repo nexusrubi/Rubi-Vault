@@ -500,7 +500,6 @@ function GraphScreen(p: {
             />
             <Toggle label="Orphans" value={orphans} onChange={setOrphans} />
             <Toggle label="Labels" value={look.labels} onChange={(labels) => change({ labels })} />
-            <Toggle label="Galaxy" value={look.backdrop === 'galaxy'} onChange={(on) => change({ backdrop: on ? 'galaxy' : 'none' })} />
             <View style={s.setting}>
               <Text style={[s.settingText, s.flex]}>Node size</Text>
               <Pressable hitSlop={8} onPress={() => change({ nodeSize: Math.max(0.5, look.nodeSize - 0.25) })} style={s.stepBtn}>

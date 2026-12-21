@@ -35,7 +35,6 @@ const shape = (properties: Record<string, object>) => ({
 const SCHEMA = shape({
   reply: str,
   look: shape({
-    backdrop: pick(['galaxy', 'stars', 'none']),
     background: str,
     shape: pick(SHAPES),
     strokes: list(list(shape({ x: num, y: num }))),
@@ -62,7 +61,7 @@ const SCHEMA = shape({
 const SYSTEM = `You design the graph view of a notes app on a phone. Notes are dots and links between notes are lines. The user says how they want it to look. You are given the current look; return the complete new look, changing what they asked for and keeping the rest.
 
 Fields:
-- backdrop: "galaxy" is a turning Milky Way picture, "stars" a plain starfield, "none" a flat background. The galaxy and stars are drawn for dark backgrounds.
+- The background is always a turning Milky Way. background is the sky colour behind it and is darkened to a night tone, so pick by hue.
 - All colours are #rrggbb.
 - shape: how notes are placed. "free" is a live force layout. "rings", "spiral" and "tree" put the most linked note first. For any figure not in the list (a cat, a letter, a rocket, a word) use "custom" and draw it in strokes.
 - strokes: only for "custom", otherwise []. Each stroke is a line through points, x from -1 (left) to 1 (right), y from -1 (top) to 1 (bottom). Repeat the first point to close a stroke. Notes are spread evenly along the strokes, so draw clear silhouettes with enough points for smooth curves, up to 80 points a stroke and 24 strokes. The screen is taller than it is wide.
@@ -159,8 +158,6 @@ export function simpleDesign(want: string, look: Look, folders: string[]): Desig
     });
 
     if (has(/\b(reset|default)\b/)) set(DEFAULT_LOOK, 'reset the look');
-    if (has(/\b(galaxy|milky way)\b/)) set({ backdrop: off ? 'none' : 'galaxy' }, off ? 'galaxy off' : 'galaxy on');
-    else if (has(/\bstar(s|ry|field)\b/)) set({ backdrop: off ? 'none' : 'stars' }, off ? 'stars off' : 'starfield on');
 
     const found = SHAPE_WORDS.find(([re]) => has(re));
     if (found) set({ shape: found[1] }, `${found[1]} layout`);
@@ -186,7 +183,7 @@ export function simpleDesign(want: string, look: Look, folders: string[]): Desig
       if (folder) {
         const rest = next.groups.filter((g) => g.match !== folder);
         set({ groups: [{ match: folder, color, size: by || 1 }, ...rest] }, `${name} ${folder}`);
-      } else if (has(/\b(background|sky)\b/)) set({ background: color, backdrop: name === 'black' ? next.backdrop : 'none' }, `${name} background`);
+      } else if (has(/\b(background|sky)\b/)) set({ background: color }, `${name} sky`);
       else if (link) set({ linkColor: color, linkOpacity: Math.max(next.linkOpacity, 0.55) }, `${name} links`);
       else if (label) set({ labelColor: color, labels: true }, `${name} labels`);
       else set({ nodeColors: [color], colorBy: 'none' }, `${name} notes`);

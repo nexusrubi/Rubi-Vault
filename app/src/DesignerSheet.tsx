@@ -6,7 +6,7 @@ import * as I from './icons';
 import { DEFAULT_LOOK, Look } from './look';
 import { C } from './theme';
 
-const IDEAS = ['Glowing gold heart', 'Colorful spiral with curved links', 'Blue rings on a starry sky', 'Big white dots, no galaxy'];
+const IDEAS = ['Glowing gold heart', 'Colorful spiral with curved links', 'Blue rings, purple sky', 'Big white dots'];
 
 type Props = { look: Look; folders: string[]; onLook: (l: Look) => void; onHeight: (h: number) => void; onClose: () => void };
 

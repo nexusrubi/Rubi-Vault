@@ -34,28 +34,33 @@ Add this to the app's MCP settings, with the real path:
 
 Claude Code picks up `.mcp.json` in this repository by itself after `npm install`.
 
-## ChatGPT and other web apps
+## ChatGPT and other web apps: Cloudflare
 
-ChatGPT can't start a program from a GitHub repository. It needs the server running at a public HTTPS address.
+ChatGPT can't start a program from a GitHub repository. It needs a server at a public HTTPS address.
+[`cloudflare/`](../cloudflare/worker.js) is this same server for Cloudflare Workers, with its own copy of the notes in a Durable Object.
 
 ```bash
-export VAULT_TOKEN=$(openssl rand -hex 32)
-echo $VAULT_TOKEN
-npm run http                                      # http://127.0.0.1:8787
-cloudflared tunnel --url http://localhost:8787    # in a second terminal: gives a public HTTPS address
+cd cloudflare
+npx wrangler login
+npx wrangler deploy                      # prints https://rubivault.YOUR-NAME.workers.dev
+openssl rand -hex 32                     # make a token and keep it somewhere safe
+npx wrangler secret put VAULT_TOKEN      # paste the token
+
+cd ../mcp                                # copy this repository's notes to it
+VAULT_TOKEN=YOUR_TOKEN node upload.mjs https://rubivault.YOUR-NAME.workers.dev
 ```
 
 Then add a custom connector in ChatGPT (this may need developer mode and a paid plan), with no authentication and this URL:
 
-    https://YOUR-ADDRESS/mcp/YOUR_VAULT_TOKEN
+    https://rubivault.YOUR-NAME.workers.dev/mcp/YOUR_TOKEN
 
-**Treat that URL like a password.** Anyone who has it can read and change your notes. Clients that can send headers should use `/mcp` with `Authorization: Bearer YOUR_VAULT_TOKEN` instead.
+**Treat that URL like a password.** Anyone who has it can read and change your notes. Clients that can send headers should use `/mcp` with `Authorization: Bearer YOUR_TOKEN` instead.
 
-Settings: `VAULT_DIR` (notes folder, default this repository), `PORT` (8787), `HOST` (127.0.0.1).
+`npm run http` runs the version in this folder over HTTP on your own computer instead. It needs `VAULT_TOKEN`; other settings are `VAULT_DIR` (notes folder, default this repository), `PORT` (8787) and `HOST` (127.0.0.1).
 
 ## Not connected yet
 
-The phone app keeps its notes on the phone. This server reads the notes in this folder, so the two do not sync yet.
+The phone app keeps its notes on the phone. The server here reads the notes in this folder, and the Cloudflare one keeps its own copy. The three do not sync yet.
 
 ## Test
 

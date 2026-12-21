@@ -2,7 +2,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-const SKIP = new Set(['app', 'mcp', 'node_modules']);
+const SKIP = new Set(['app', 'mcp', 'cloudflare', 'node_modules']);
 const ARCHIVE = '05-Archive';
 
 export class Vault {

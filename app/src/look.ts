@@ -4,7 +4,7 @@ import type { GNode, Graph } from './graph';
 /** Everything about how the graph is drawn. The AI designer writes one of these. */
 export type Point = { x: number; y: number };
 export type Look = {
-  backdrop: 'galaxy' | 'stars' | 'none';
+  /** Colour of the sky behind the galaxy; kept dark so the galaxy always shows. */
   background: string;
   shape: (typeof SHAPES)[number];
   /** Strokes to place notes along when shape is "custom". x and y run from -1 to 1, y down. */
@@ -31,11 +31,9 @@ export type Look = {
 
 export const SHAPES = ['free', 'circle', 'rings', 'spiral', 'grid', 'tree', 'wave', 'heart', 'star', 'custom'] as const;
 export const NODE_SHAPES = ['circle', 'square', 'diamond', 'star', 'ring'] as const;
-const BACKDROPS = ['galaxy', 'stars', 'none'] as const;
 const COLOR_BY = ['none', 'folder', 'links'] as const;
 
 export const DEFAULT_LOOK: Look = {
-  backdrop: 'galaxy',
   background: '#000000',
   shape: 'free',
   strokes: [],
@@ -61,6 +59,13 @@ export const DEFAULT_LOOK: Look = {
 const HEX = /^#[0-9a-f]{6}$/i;
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
+/** Same hue, but never brighter than a night sky. */
+function darken(hex: string) {
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const k = Math.min(1, 56 / Math.max(...rgb, 1));
+  return '#' + rgb.map((v) => Math.round(v * k).toString(16).padStart(2, '0')).join('');
+}
+
 /** Turns anything (AI output, a saved file) into a safe Look; bad values keep `base`. */
 export function toLook(input: unknown, base: Look = DEFAULT_LOOK): Look {
   const o = obj(input);
@@ -83,8 +88,7 @@ export function toLook(input: unknown, base: Look = DEFAULT_LOOK): Look {
   if (shape === 'custom' && !strokes.length) shape = 'free';
 
   return {
-    backdrop: one(o.backdrop, BACKDROPS, base.backdrop),
-    background: color(o.background, base.background),
+    background: darken(color(o.background, base.background)),
     shape,
     strokes,
     showOutline: bool(o.showOutline, base.showOutline),
