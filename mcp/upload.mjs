@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Copies the notes in this repository to the Cloudflare Worker. Notes already there are left alone.
-//   VAULT_TOKEN=... node upload.mjs https://rubivault.YOUR-NAME.workers.dev
+// Copies the notes in this repository to a cloud vault, with the bearer token of a read and write connection. Notes already there are left alone.
+//   RUBI_TOKEN=... node upload.mjs https://rubivault.YOUR-NAME.workers.dev
 import path from 'node:path';
 import { Vault } from './vault.mjs';
 
 const base = process.argv[2];
-const token = process.env.VAULT_TOKEN;
+const token = process.env.RUBI_TOKEN;
 if (!base || !token) {
-  console.error('Usage: VAULT_TOKEN=... node upload.mjs https://rubivault.YOUR-NAME.workers.dev');
+  console.error('Usage: RUBI_TOKEN=... node upload.mjs https://rubivault.YOUR-NAME.workers.dev');
   process.exit(1);
 }
 const vault = new Vault(process.env.VAULT_DIR || path.join(import.meta.dirname, '..'));
@@ -22,6 +22,6 @@ for (const n of await vault.all()) {
   const out = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
   if (out.error) failed++;
   console.log(out.added ? 'added  ' : out.exists ? 'exists ' : 'FAILED ', n.path, out.error ?? '');
-  if (res.status === 401 || res.status === 503) break;
+  if (res.status === 401 || res.status === 403) break;
 }
 process.exitCode = failed ? 1 : 0;

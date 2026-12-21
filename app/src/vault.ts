@@ -55,6 +55,18 @@ export function noteExists(path: string) {
   return fileAt(path).exists;
 }
 
+/** Null when there is no such note. */
+export function noteText(path: string) {
+  const f = fileAt(path);
+  return f.exists ? f.textSync() : null;
+}
+
+/** Only for sync, when a note was moved or archived somewhere else. */
+export function removeNote(path: string) {
+  const f = fileAt(path);
+  if (f.exists) f.delete();
+}
+
 export function createFolder(path: string) {
   const d = new Directory(root(), ...path.split('/'));
   if (!d.exists) d.create({ intermediates: true });

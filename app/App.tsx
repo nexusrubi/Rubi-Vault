@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Animated,
+  AppState,
   BackHandler,
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +21,8 @@ import { Galaxy } from './src/Galaxy';
 import { Graph, allTags, buildGraph, localGraph } from './src/graph';
 import { Markdown, splitFrontmatter } from './src/Markdown';
 import * as I from './src/icons';
+import { ConnectScreen } from './src/ConnectScreen';
+import { editor, onSync, syncNow, syncSoon } from './src/cloud';
 import { Designer } from './src/DesignerSheet';
 import { Look, arrange, formation, loadLook, saveLook } from './src/look';
 import { C } from './src/theme';
@@ -40,7 +43,7 @@ import {
 } from './src/vault';
 
 type Panel = 'files' | 'search';
-type Place = { kind: 'graph' } | { kind: 'note'; path: string; edit?: boolean };
+type Place = { kind: 'graph' } | { kind: 'connect' } | { kind: 'note'; path: string; edit?: boolean };
 type IconType = typeof I.Search;
 
 export default function App() {
@@ -72,13 +75,29 @@ function Main() {
     setLook(next);
     saveLook(next);
   };
-  const reload = useCallback(() => setVault(loadVault()), []);
+  const reload = useCallback(() => {
+    setVault(loadVault());
+    syncSoon();
+  }, []);
+
+  // Sync on start, on return to the app and every 30 seconds while it is open.
+  useEffect(() => {
+    const off = onSync((_, changed) => changed && setVault(loadVault()));
+    void syncNow();
+    const timer = setInterval(() => AppState.currentState === 'active' && void syncNow(), 30000);
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && void syncNow());
+    return () => {
+      off();
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
 
   const go = (to: Place) => {
     setSidebar(false);
     setHist((h) => {
       const cur = h.list[h.at];
-      if (cur.kind === to.kind && (to.kind === 'graph' || (cur.kind === 'note' && cur.path === to.path))) return h;
+      if (cur.kind === to.kind && (to.kind !== 'note' || (cur.kind === 'note' && cur.path === to.path))) return h;
       return { list: [...h.list.slice(0, h.at + 1), to], at: h.at + 1 };
     });
   };
@@ -185,6 +204,12 @@ function Main() {
           }}
           onSaved={reload}
         />
+      ) : place.kind === 'connect' ? (
+        <View style={s.flex}>
+          <TopBar title="Connect AI" onSidebar={nav.onSidebar} />
+          <ConnectScreen />
+          <BottomBar {...nav} />
+        </View>
       ) : (
         <GraphScreen
           graph={graph}
@@ -201,6 +226,7 @@ function Main() {
           <IconBtn icon={I.Search} on={panel === 'search'} onPress={() => setPanel('search')} label="Search" />
           <IconBtn icon={I.Waypoints} onPress={nav.onGraph} label="Graph view" />
           <IconBtn icon={I.Calendar} onPress={openToday} label="Today's note" />
+          <IconBtn icon={I.Bot} onPress={() => go({ kind: 'connect' })} label="Connect AI" />
           <View style={s.flex} />
           <IconBtn icon={I.PanelLeft} onPress={() => setSidebar(false)} label="Close sidebar" />
         </View>
@@ -657,12 +683,31 @@ function NoteScreen(p: {
   const sel = useRef({ start: text.length, end: text.length });
 
   const flush = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
+    if (!timer.current) return; // nothing typed since the last save
+    clearTimeout(timer.current);
     timer.current = null;
     if (noteExists(p.path)) saveNote(p.path, latest.current);
+    syncSoon();
   }, [p.path]);
 
   useEffect(() => flush, [flush]);
+
+  // Sync leaves this note alone while it is being edited. Otherwise show what sync brought in.
+  const editing = useRef(edit);
+  editing.current = edit;
+  useEffect(() => {
+    editor.path = p.path;
+    editor.busy = () => editing.current || !!timer.current;
+    return () => {
+      if (editor.path === p.path) editor.path = null;
+    };
+  }, [p.path]);
+  const stored = note?.text;
+  useEffect(() => {
+    if (stored === undefined || editor.busy()) return;
+    latest.current = stored;
+    setText(stored);
+  }, [stored]);
 
   const change = (t: string) => {
     setText(t);

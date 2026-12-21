@@ -16,6 +16,9 @@ A Markdown notes app for Android and iOS. Notes are plain `.md` files stored on 
 - Tappable checkboxes, #tags, headings, bold, italic, code, quotes
 - **Today** button for daily notes (`01-Daily/YYYY-MM-DD`) from `Templates/Daily`
 - Search across names, text and tags
+- **Connect AI** (robot button in the sidebar): makes a private cloud vault for this phone and an MCP link for ChatGPT, Claude,
+  Gemini CLI or another MCP app. Read or write permission per app, AI activity log, regenerate and disconnect. Notes sync both
+  ways; if a note changed on both sides, both versions are kept. Off until you turn it on. See [`mcp/README.md`](../mcp/README.md)
 - Share any note to another app, such as an AI chat app
 - Notes are never deleted: **Move to archive** sends them to `05-Archive`
 - A starter vault with `AGENTS.md` rules for AI assistants

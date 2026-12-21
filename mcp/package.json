@@ -13,7 +13,8 @@
   "scripts": {
     "start": "node server.mjs",
     "http": "node server.mjs --http",
-    "test": "node --test"
+    "test": "node --test",
+    "test:cloud": "node --test ../cloudflare/test/cloud.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
