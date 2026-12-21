@@ -7,6 +7,8 @@ type Props = {
   onLink: (name: string) => void;
   onTag: (tag: string) => void;
   onToggle: (lineIndex: number) => void;
+  /** Skip a first heading that just repeats the note title. */
+  hideTitle?: string;
 };
 
 /** Splits off a leading YAML frontmatter block. */
@@ -51,15 +53,17 @@ function Inline({ text, onLink, onTag }: { text: string; onLink: Props['onLink']
   );
 }
 
-export function Markdown({ text, onLink, onTag, onToggle }: Props) {
+export function Markdown({ text, onLink, onTag, onToggle, hideTitle }: Props) {
   const { props, body, offset } = splitFrontmatter(text);
   const lines = body.split('\n');
   const out: React.ReactNode[] = [];
   let code: string[] | null = null;
+  let seenContent = false;
 
   if (props.length)
     out.push(
       <View key="fm" style={s.props}>
+        <Text style={s.propsHead}>PROPERTIES</Text>
         {props.map(([k, v]) => (
           <Text key={k} style={s.prop}>
             <Text style={s.propKey}>{k}  </Text>
@@ -82,6 +86,9 @@ export function Markdown({ text, onLink, onTag, onToggle }: Props) {
     const inl = (t: string) => <Inline text={t} onLink={onLink} onTag={onTag} />;
 
     const h = line.match(/^(#{1,6})\s+(.*)$/);
+    const first = !seenContent && line.trim() !== '';
+    if (line.trim()) seenContent = true;
+    if (first && h && hideTitle && h[2].trim().toLowerCase() === hideTitle.toLowerCase()) return;
     if (h) return void out.push(<Text key={idx} style={[s.h, s[`h${Math.min(h[1].length, 3)}` as 'h1']]}>{inl(h[2])}</Text>);
 
     const task = line.match(/^(\s*)[-*] \[( |x|X)\] ?(.*)$/);
@@ -124,19 +131,20 @@ const s = StyleSheet.create({
   h3: { fontSize: 18 },
   bold: { fontWeight: '700' },
   italic: { fontStyle: 'italic' },
-  link: { color: C.link, textDecorationLine: 'underline' },
-  tag: { color: C.ruby, backgroundColor: C.rubySoft },
+  link: { color: '#ffffff', fontWeight: '600', textDecorationLine: 'underline', textDecorationColor: '#666' },
+  tag: { color: '#d0d0d0', backgroundColor: '#1a1a1a' },
   inlineCode: { fontFamily: 'monospace', backgroundColor: C.code, color: C.text },
   codeBlock: { fontFamily: 'monospace', backgroundColor: C.code, color: C.text, padding: 10, borderRadius: 8, marginVertical: 6, fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 3 },
-  bullet: { color: C.ruby, fontSize: 16, lineHeight: 24, minWidth: 14 },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: C.ruby, marginTop: 1, alignItems: 'center', justifyContent: 'center' },
-  boxDone: { backgroundColor: C.ruby },
-  tick: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  bullet: { color: C.dim, fontSize: 16, lineHeight: 24, minWidth: 14 },
+  box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: C.dim, marginTop: 1, alignItems: 'center', justifyContent: 'center' },
+  boxDone: { backgroundColor: '#fff', borderColor: '#fff' },
+  tick: { color: '#000', fontSize: 14, fontWeight: '700' },
   done: { color: C.dim, textDecorationLine: 'line-through' },
-  quote: { borderLeftWidth: 3, borderLeftColor: C.ruby, paddingLeft: 10, color: C.dim },
+  quote: { borderLeftWidth: 2, borderLeftColor: C.faint, paddingLeft: 10, color: C.dim },
   hr: { height: 1, backgroundColor: C.line, marginVertical: 12 },
-  props: { backgroundColor: C.panel, borderRadius: 10, padding: 10, marginBottom: 10 },
-  prop: { color: C.text, fontSize: 13, lineHeight: 20 },
-  propKey: { color: C.dim },
+  props: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.line, paddingVertical: 10, marginBottom: 12 },
+  propsHead: { color: C.dim, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 6 },
+  prop: { color: C.text, fontSize: 14, lineHeight: 24 },
+  propKey: { color: C.dim, width: 90 },
 });

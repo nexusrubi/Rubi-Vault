@@ -24,6 +24,11 @@
       "favicon": "./assets/favicon.png"
     },
     "scheme": "rubivault",
-    "backgroundColor": "#14101a"
+    "backgroundColor": "#14101a",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#14101a"
+    }
   }
 }

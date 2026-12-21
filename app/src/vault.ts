@@ -1,7 +1,7 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from './fs';
 import { SEED } from './seed';
 
-export type Note = { path: string; name: string; folder: string; text: string };
+export type Note = { path: string; name: string; folder: string; text: string; mtime: number };
 export type Vault = { notes: Note[]; folders: string[] };
 
 const root = () => new Directory(Paths.document, 'RubiVault');
@@ -30,6 +30,7 @@ function walk(dir: Directory, prefix: string, v: Vault) {
         name: e.name.slice(0, -3),
         folder: prefix.replace(/\/$/, ''),
         text: e.textSync(),
+        mtime: e.modificationTime ?? 0,
       });
     }
   }
