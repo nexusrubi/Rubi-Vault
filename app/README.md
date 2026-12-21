@@ -1,0 +1,28 @@
+# Rubi Vault app
+
+A Markdown notes app for Android and iOS. Notes are plain `.md` files stored on the device.
+
+## Features
+- Folders, notes, and an **Edit / Read** toggle
+- `[[Wiki links]]` you can tap; a link to a missing note creates it
+- "Linked from" list (backlinks) under every note
+- Tappable checkboxes, #tags, headings, bold, italic, code, quotes
+- **Today** button for daily notes (`01-Daily/YYYY-MM-DD`) from `Templates/Daily`
+- Search across names, text and tags
+- Share any note to another app, such as an AI chat app
+- Notes are never deleted: **Move to archive** sends them to `05-Archive`
+- A starter vault with `AGENTS.md` rules for AI assistants
+
+## Get the APK / IPA
+GitHub Actions builds both on every push that touches `app/`
+(workflow **Build Rubi Vault app**). Download them from the run's **Artifacts**.
+
+- **APK**: install on Android directly (allow "install unknown apps").
+- **IPA**: unsigned. Sign and install it with a sideloading tool such as AltStore or Sideloadly,
+  using your Apple ID. App Store / TestFlight needs an Apple Developer account and signing secrets.
+
+## Run in development
+```bash
+npm install
+npx expo start
+```

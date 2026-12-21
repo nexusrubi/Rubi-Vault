@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Rubi Vault",
+    "slug": "rubi-vault",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nexusrubi.rubivault"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#14101a",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.nexusrubi.rubivault"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "scheme": "rubivault",
+    "backgroundColor": "#14101a"
+  }
+}
