@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Download Rubi Vault</title>
+<meta name="description" content="Rubi Vault is a Markdown notes app for Android and iOS. Download the APK or IPA.">
+<meta property="og:title" content="Rubi Vault">
+<meta property="og:description" content="Your notes, as a galaxy. Download for Android and iOS.">
+<meta property="og:image" content="https://nexusrubi.github.io/Rubi-Vault/icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f4eefb;--dim:#c3b8d2;--lilac:#c9a8ff;--plum:#2b1b40}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
+body{margin:0;background:#000;color:var(--ink);font:16px/1.6 Sora,system-ui,sans-serif;overflow-x:clip}
+.w{max-width:1160px;margin:auto;padding-inline:20px}
+h1,h2,h3{line-height:1.08;margin:0;text-wrap:balance}h2{font-size:clamp(28px,4.4vw,40px)}h3{font-size:22px}
+p{max-width:60ch}a{color:var(--lilac)}img{display:block;max-width:100%}
+.btn{display:inline-flex;flex-direction:column;justify-content:center;min-height:60px;padding:10px 24px;border-radius:14px;background:var(--lilac);color:#1b0b30;font-weight:700;font-size:18px;line-height:1.3;text-decoration:none}
+.btn small{font-weight:400;font-size:14px}.btn:hover{background:#dcc6ff}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+</style></head><body>
+<style>
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;padding-top:16px}
+nav b{display:flex;align-items:center;gap:10px;font-size:19px;margin-right:auto}nav img{width:40px;border-radius:10px}nav a{padding:10px 0;color:var(--ink)}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;align-items:center;padding-block:28px 56px}
+h1{font-size:clamp(36px,5.2vw,52px)}.hero p{font-size:18px;color:var(--dim)}
+.get{display:flex;flex-wrap:wrap;gap:14px;margin:26px 0 14px}
+.phone{border:6px solid #2a2433;border-radius:36px;overflow:hidden;max-width:330px;margin:auto}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}.phone{max-width:270px}.get .btn{width:100%}}
+</style>
+<header class="w"><nav><b><img src="icon.png" alt="">Rubi Vault</b><a href="#install">Install</a><a href="#features">Features</a></nav>
+<div class="hero"><div><h1>Your notes, as a galaxy</h1>
+<p>A Markdown notes app for Android and iOS. Every note becomes a star, and the galaxy fills in as you write.</p>
+<div class="get">
+<a class="btn" href="https://github.com/nexusrubi/Rubi-Vault/releases/download/app-latest/RubiVault.apk">Download APK<small>For Android</small></a>
+<a class="btn" href="https://github.com/nexusrubi/Rubi-Vault/releases/download/app-latest/RubiVault-unsigned.ipa">Download IPA<small>For iPhone and iPad, unsigned</small></a></div>
+<p style="font-size:15px">Free, no account needed. Always the latest build.</p></div>
+<div class="phone"><img src="full.jpg" width="585" height="1266" alt="Rubi Vault graph view with 199 notes forming a complete spiral galaxy"></div></div></header>
+<style>
+#install{background:var(--plum);padding-block:56px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:36px;margin-top:28px}
+ol{padding-left:1.3em;margin:14px 0}li{margin:9px 0}
+</style>
+<main><section id="install"><div class="w"><h2>Install it</h2><div class="two">
+<div><h3>Android (APK)</h3><ol><li>Download the APK.</li><li>Open <b>RubiVault.apk</b>.</li><li>If Android asks, allow installs from unknown apps.</li><li>Tap Install.</li></ol></div>
+<div><h3>iPhone and iPad (IPA)</h3><ol><li>Download the IPA.</li><li>Open <b>RubiVault-unsigned.ipa</b> in AltStore or Sideloadly.</li><li>Sign it with your Apple ID and install.</li></ol><p>The IPA is unsigned, so tapping it on its own won’t install it. Apps signed with a free Apple ID need refreshing every 7 days.</p></div></div></div></section>
+<style>
+#features{padding-block:60px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:center}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}.pair img{border-radius:22px;border:1px solid #3a3047;height:auto}figure{margin:0}figcaption{margin-top:8px;color:var(--dim);font-size:15px}
+dl{margin:22px 0 0}dt{font-weight:600;font-size:18px}dd{margin:2px 0 16px;color:var(--dim)}
+footer{border-top:1px solid #3a3047;padding-block:24px}
+@media(max-width:760px){#features{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="features" class="w"><div><h2>What’s inside</h2><dl>
+<dt>Plain Markdown</dt><dd>Notes are .md files stored on your device.</dd>
+<dt>Linked notes</dt><dd>Type [[a note name]] to link it, and see what links back.</dd>
+<dt>Graph designer</dt><dd>Describe how your graph should look and it gets redrawn.</dd>
+<dt>Connect AI</dt><dd>Link ChatGPT, Claude or another MCP app. It stays off until you turn it on.</dd>
+<dt>Daily notes and search</dt><dd>Open today’s note in one tap, and search names, text and tags.</dd></dl></div>
+<div class="pair"><figure><img src="few.jpg" width="585" height="1266" alt="Graph view with 3 notes and a faint cloud"><figcaption>3 notes</figcaption></figure><figure><img src="some.jpg" width="585" height="1266" alt="Graph view with 14 linked notes"><figcaption>14 notes</figcaption></figure></div></section></main>
+<footer><div class="w"><a href="https://github.com/nexusrubi/Rubi-Vault">Source code on GitHub</a></div></footer>
+</body></html>
