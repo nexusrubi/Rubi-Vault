@@ -73,7 +73,6 @@ dd { margin-top: 6px; }
 .ways > div { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ways .button { margin-top: auto; }
 .ways p { margin-bottom: 16px; }
-.hint { margin-top: 28px; }
 footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; padding: 28px var(--edge) 40px; border-top: 1px solid var(--line); font-size: 16px; }
 
 @media (max-width: 760px) {
