@@ -210,7 +210,7 @@ test('every tool works and bad input is refused', async () => {
 
 /* ----- Browser sign-in, as ChatGPT and Claude do it ----- */
 
-async function signIn(u, { pair, tamper } = {}) {
+async function signIn(u, { answer = 'approve', by = u, tamper } = {}) {
   const store = {};
   const provider = {
     redirectUrl: 'http://127.0.0.1:9/callback',
@@ -232,18 +232,26 @@ async function signIn(u, { pair, tamper } = {}) {
   assert.equal(page.status, 200);
   assert(!html.includes('<b>AI</b>'), 'client names are escaped');
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-  pair ??= (await api(u.token, 'POST', `connections/${u.conn.id}/code`)).code;
   const form = new URLSearchParams(store.url.search);
-  form.set('pair', pair);
+  form.set('request', html.match(/name="request" value="(\w+)"/)[1]);
+  const post = () => fetch(store.url.origin + store.url.pathname, { method: 'POST', body: form, redirect: 'manual' });
+  const wait = () => fetch(store.url.origin + store.url.pathname.replace('authorize', 'wait'), { method: 'POST', body: form }).then(async (r) => (await r.json()).state);
+  const { requests } = await api(u.token, 'GET', 'requests');
+  const [req] = requests;
+  assert(html.includes(`>${req.number}<`), 'the page and the app show the same number');
+  assert.equal(await wait(), 'waiting');
+  assert.equal((await post()).status, 200, 'nothing happens before the owner answers');
+  const answered = answer && (await api(by.token, 'POST', `requests/${req.id}/${answer}`));
+  const state = await wait();
   tamper?.(form);
-  const r = await fetch(store.url.origin + store.url.pathname, { method: 'POST', body: form, redirect: 'manual' });
+  const r = await post();
   const to = r.headers.get('location');
-  return { store, t, transport, status: r.status, to: to && new URL(to), form, pair };
+  return { store, t, transport, status: r.status, to: to && new URL(to), post, wait, state, req, answered };
 }
 const tokenCall = (u, body) =>
   fetch(`${BASE}/oauth/${u.vault}/${u.conn.id}/token`, { method: 'POST', body: new URLSearchParams(body) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 
-test('sign-in with a one-time code, refresh, expiry and revocation', async () => {
+test('sign-in with Approve, refresh, expiry and revocation', async () => {
   const u = await user();
   const s = await signIn(u);
   assert.equal(s.status, 302);
@@ -278,25 +286,34 @@ test('sign-in with a one-time code, refresh, expiry and revocation', async () =>
 
 test('sign-in cannot be forged', async () => {
   const [u, v] = await Promise.all([user(), user()]);
-  assert.equal((await signIn(u, { pair: 'AAAA-AAAA' })).status, 401);
-  const other = (await api(v.token, 'POST', `connections/${v.conn.id}/code`)).code;
-  assert.equal((await signIn(u, { pair: other })).status, 401, "another user's code");
+  const other = await signIn(u, { by: v });
+  assert.equal(other.answered.status, 410, 'another user cannot approve it');
+  assert.equal(other.state, 'waiting');
+  assert.equal((await api(u.ai, 'POST', `requests/${other.req.id}/approve`)).status, 401, 'an AI cannot approve itself');
+  const no = await signIn(u, { answer: 'deny' });
+  assert.equal(no.to.searchParams.get('error'), 'access_denied');
+  assert.equal(no.to.searchParams.get('code'), null);
   assert.equal((await signIn(u, { tamper: (f) => f.set('redirect_uri', 'https://evil.example/cb') })).status, 400);
+  assert.equal((await signIn(u, { tamper: (f) => f.set('code_challenge', 'a'.repeat(43)) })).status, 410, 'approval is for one exact sign-in');
+  assert.equal((await signIn(u, { tamper: (f) => f.set('request', 'rvq_' + '0'.repeat(64)) })).status, 410);
   const used = await signIn(u);
-  assert.equal((await signIn(u, { pair: used.pair })).status, 401, 'a code works once');
+  assert.equal((await used.post()).status, 410, 'an approval works once');
 
   // Wrong PKCE verifier.
   const s = await signIn(u);
   const grab = { grant_type: 'authorization_code', code: s.to.searchParams.get('code'), client_id: s.store.client.client_id, redirect_uri: 'http://127.0.0.1:9/callback' };
   assert.equal((await tokenCall(u, { ...grab, code_verifier: randomBytes(32).toString('hex') })).error, 'invalid_grant');
 
-  // Five wrong tries kill a code; so do ten minutes.
-  const { code } = await api(u.token, 'POST', `connections/${u.conn.id}/code`);
-  for (let i = 0; i < 5; i++) assert.equal((await signIn(u, { pair: 'BBBB-BBBB' })).status, 401);
-  assert.equal((await signIn(u, { pair: code })).status, 401);
-  const late = (await api(u.token, 'POST', `connections/${u.conn.id}/code`)).code;
+  // A request runs out after ten minutes, answered or not.
+  const late = await signIn(u, { answer: null });
   await clock(11 * 60_000);
-  assert.equal((await signIn(u, { pair: late })).status, 401);
+  assert.equal(await late.wait(), 'gone');
+  assert.equal((await api(u.token, 'POST', `requests/${late.req.id}/approve`)).status, 410);
+  assert.deepEqual((await api(u.token, 'GET', 'requests')).requests, []);
+  // Disconnecting drops what is waiting.
+  const gone = await signIn(v, { answer: null });
+  await api(v.token, 'DELETE', `connections/${v.conn.id}`);
+  assert.equal(await gone.wait(), 'gone');
 
   const reg = (redirect_uris) => fetch(`${BASE}/oauth/${u.vault}/${u.conn.id}/register`, { method: 'POST', body: JSON.stringify({ redirect_uris }) }).then((r) => r.status);
   assert.equal(await reg(['javascript:alert(1)']), 400);
@@ -313,7 +330,7 @@ test('a new link is named after the AI that connects', async () => {
   };
   const a = await add();
   assert.equal(await name(), 'New link');
-  await signIn(a, { pair: 'WRONG' });
+  await signIn(a, { answer: null });
   assert.equal(await name(), 'New link', 'not before the owner approved it');
   await signIn(a);
   assert.equal(await name(), 'Test <b>AI</b>');

@@ -123,7 +123,33 @@ export async function disconnect(id: string) {
   await setSecret(aiKey(id), null);
 }
 export const setAccess = (id: string, access: Access) => api('PATCH', `connections/${id}`, { access });
-export const signInCode = (id: string) => api<{ code: string; expires: number }>('POST', `connections/${id}/code`);
+
+/* ---------- AI apps waiting for a yes ---------- */
+
+export type SignIn = { id: string; name: string; place: string; number: string; expires: number; access: Access };
+let signIns: SignIn[] = [];
+const signInListeners = new Set<(r: SignIn[]) => void>();
+function setSignIns(r: SignIn[] = []) {
+  if (!r.length && !signIns.length) return;
+  signIns = r;
+  signInListeners.forEach((f) => f(r));
+}
+export function onSignIns(f: (r: SignIn[]) => void) {
+  signInListeners.add(f);
+  f(signIns);
+  return () => void signInListeners.delete(f);
+}
+export async function checkSignIns() {
+  if (await getDevice()) setSignIns((await api<{ requests?: SignIn[] }>('GET', 'requests')).requests);
+}
+export async function answerSignIn(id: string, yes: boolean) {
+  try {
+    setSignIns((await api<{ requests: SignIn[] }>('POST', `requests/${id}/${yes ? 'approve' : 'deny'}`)).requests);
+  } catch (e) {
+    if (e instanceof CloudError && e.status === 410) setSignIns(signIns.filter((r) => r.id !== id));
+    throw e;
+  }
+}
 
 export async function importShared(token: string) {
   const { added } = await api<{ added: number }>('POST', 'import', { token: token.trim() });
@@ -143,6 +169,7 @@ export async function turnOff() {
   for (const id of ids) await setSecret(aiKey(id), null);
   await setSecret(DEVICE, null);
   device = null;
+  setSignIns();
   if (stateFile().exists) stateFile().delete();
   stored = '';
   set({ phase: 'off' });
@@ -225,7 +252,8 @@ async function run() {
         state,
         { ...disk, write: (p, t) => ((changed = true), saveNote(p, t)), remove: (p) => ((changed = true), removeNote(p)) },
         async (body) => {
-          const reply = await request<Reply>(d.base, d.token, 'POST', 'sync', body);
+          const reply = await request<Reply & { requests?: SignIn[] }>(d.base, d.token, 'POST', 'sync', body);
+          setSignIns(reply.requests);
           if (device !== d) throw new CloudError(0, 'Cloud sync was turned off.');
           return reply;
         },

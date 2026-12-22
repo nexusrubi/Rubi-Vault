@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RubiVault: notes that grow into a galaxy</title>
+<meta name="description" content="A Markdown notes app for Android and iPhone. Every note is a star, and ChatGPT or Claude can use your notes when you let them.">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="RubiVault">
+<meta property="og:description" content="A notes app where every note is a star in your own galaxy.">
+<meta property="og:image" content="https://rubivault.x382.workers.dev/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/logo.png">
+<link rel="preload" href="/font.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/logo.png" alt="" width="28" height="28">RubiVault</a>
+  <nav aria-label="Page">
+    <a href="#ai">Connect AI</a>
+    <a href="#privacy">Privacy</a>
+    <a class="get" href="#get">Get the app</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="sky" aria-hidden="true">
+      <div class="tilt"><div class="turn">
+        <img src="/galaxy0.webp" alt="" width="1000" height="1000">
+        <img src="/galaxy1.webp" alt="" width="1000" height="1000">
+        <img src="/galaxy2.webp" alt="" width="1000" height="1000">
+        <img src="/galaxy3.webp" alt="" width="1000" height="1000">
+        <img src="/galaxy4.webp" alt="" width="1000" height="1000">
+      </div></div>
+    </div>
+    <div class="words">
+      <h1>Your notes, one galaxy</h1>
+      <p>RubiVault is a notes app for Android and iPhone. Every note you write is a star, and your galaxy takes shape as you go.</p>
+      <a class="button" href="#get">Get the app</a>
+    </div>
+    <div class="grow">
+      <label for="notes"><output id="count" for="notes">150 notes</output> <span id="stage">A finished galaxy</span></label>
+      <input id="notes" type="range" min="1" max="150" value="150">
+    </div>
+  </section>
+
+  <section class="split">
+    <img class="phone" src="/graph.webp" alt="The graph in RubiVault: a spiral galaxy with note names on its arms" width="780" height="1688" loading="lazy">
+    <div>
+      <h2>See how your ideas connect</h2>
+      <p>Type <code>[[</code> and a name to link two notes. Your most linked notes move towards the bright middle, and long notes bring more stars.</p>
+      <p>Tap a star to see what it touches. Tap again to open it. Want a different shape? Tell the graph designer “gold heart” or “blue rings” and it redraws.</p>
+    </div>
+  </section>
+
+  <section class="split flip">
+    <img class="phone" src="/note.webp" alt="A note in RubiVault with links, a checklist and tags" width="780" height="1688" loading="lazy">
+    <div>
+      <h2>Plain Markdown, on your phone</h2>
+      <p>Folders, tags, checklists, daily notes and search. Notes are ordinary <code>.md</code> text, and everything works offline.</p>
+      <p>Nothing gets deleted by accident. Notes you are done with move to an archive.</p>
+    </div>
+  </section>
+
+  <section id="ai" class="ai">
+    <div class="lead">
+      <h2>Let your AI read it, if you want</h2>
+      <p>RubiVault has its own MCP server, so ChatGPT, Claude, Gemini CLI and other AI apps can search your notes and write new ones. It is off until you turn it on.</p>
+    </div>
+    <ol>
+      <li><h3>Make a link</h3><p>Open Connect AI, choose read only or read and write, and tap Generate MCP Link.</p></li>
+      <li><h3>Paste it in your AI app</h3><p>Add it as a custom connector or MCP server.</p></li>
+      <li><h3>Tap Approve</h3><p>RubiVault asks before anyone gets in. Both screens show the same number, so you know it is you.</p></li>
+    </ol>
+    <img class="phone" src="/approve.webp" alt="RubiVault asking whether to let an AI app in, with Approve and Don't allow buttons" width="780" height="1688" loading="lazy">
+  </section>
+
+  <section id="privacy" class="privacy">
+    <h2>Where your notes live</h2>
+    <dl>
+      <div><dt>On your phone</dt><dd>That is the only place, unless you turn on Connect AI. There is no account to make.</dd></div>
+      <div><dt>In your cloud vault</dt><dd>Connect AI copies your notes to a vault made only for you, and keeps both in sync. The copy is not end-to-end encrypted, so whoever runs this server could technically read it.</dd></div>
+      <div><dt>With an AI</dt><dd>An AI you approve gets the notes it asks for. You can see everything it did, and cut it off at once.</dd></div>
+      <div><dt>When you leave</dt><dd>One button deletes the cloud copy and every link to it. Your phone keeps its notes.</dd></div>
+    </dl>
+    <p>The key to your cloud vault is only on your phone. If you lose the phone, the cloud copy can't be opened again. This website sets no cookies and has no trackers.</p>
+  </section>
+
+  <section id="get" class="download">
+    <img src="/logo.png" alt="" width="88" height="88">
+    <h2>Get RubiVault</h2>
+    <div class="ways">
+      <div>
+        <h3>Android</h3>
+        <p>Unzip the download, open the APK and allow “install unknown apps”.</p>
+        <a class="button" href="https://github.com/nexusrubi/Rubi-Vault/actions/workflows/build-app.yml?query=is%3Asuccess">Find the APK on GitHub</a>
+      </div>
+      <div>
+        <h3>iPhone and iPad</h3>
+        <p>The IPA isn't in the App Store. Install it with AltStore or Sideloadly and your own Apple ID.</p>
+        <a class="button" href="https://github.com/nexusrubi/Rubi-Vault/actions/workflows/build-app.yml?query=is%3Asuccess">Find the IPA on GitHub</a>
+      </div>
+    </div>
+    <p class="hint">On GitHub, sign in, open the newest run and scroll down to Artifacts.</p>
+  </section>
+</main>
+
+<footer>
+  <span>RubiVault</span>
+  <a href="https://github.com/nexusrubi/Rubi-Vault">Source code on GitHub</a>
+</footer>
+<script src="/site.js"></script>
+</body>
+</html>

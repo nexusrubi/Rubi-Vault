@@ -1,5 +1,5 @@
 // OAuth 2.1 for MCP clients that sign in through a browser (ChatGPT, Claude, Gemini CLI...).
-// There are no accounts: the owner approves a client by typing a one-time code shown in the app.
+// There are no accounts: the sign-in page waits until the owner taps Approve in the app.
 // Every MCP link has its own authorization server at /oauth/<vault>/<connection>.
 
 export const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -96,42 +96,69 @@ export async function oauth(request, { origin, vault, conn, action, session, lim
       return back({ error: 'invalid_request', error_description: 'PKCE with S256 is required' });
     if (q('resource') && q('resource').replace(/\/$/, '') !== `${origin}/mcp/${vault}/${conn}`) return back({ error: 'invalid_target' });
 
-    let error = '';
+    const u = new URL(redirect);
+    const place = u.protocol === 'https:' ? u.host : u.protocol === 'http:' ? 'an app on this computer' : `the app "${u.protocol.slice(0, -1)}"`;
+    const formTarget = u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : u.protocol;
+    const ask = { client: await sha256(q('client_id')), redirect, challenge: q('code_challenge') };
+    let wait = q('request');
+    let number = '';
+
     if (post) {
       const from = request.headers.get('origin');
       if (from && from !== 'null' && from !== origin) return page('Not allowed', '<p>Open this page from your AI app.</p>', 403);
-      if (q('deny')) return back({ error: 'access_denied' });
-      if (await limited('authorize', 30, 600)) return page('Too many tries', '<p>Wait a few minutes and try again.</p>', 429);
       const code = `rvc_${secret()}`;
-      const ok = await session.approve(conn, {
-        pair: await sha256(q('pair').toUpperCase().replace(/[^A-Z0-9]/g, '')),
-        code: await sha256(code),
-        client: await sha256(q('client_id')),
-        redirect,
-        challenge: q('code_challenge'),
-        name: client.name,
-      });
-      if (ok) return back({ code });
-      error = 'That code is wrong or has expired. Get a new one in the app.';
+      const r = await session.redeem(conn, { ...ask, request: await sha256(wait), code: await sha256(code) });
+      if (r.state === 'approved') return back({ code });
+      if (r.state === 'denied') return back({ error: 'access_denied' });
+      if (r.state === 'gone') return page('This request ran out', '<p>Go back to your AI app and connect again.</p>', 410);
+      number = r.number;
+    } else {
+      if (await limited('authorize', 30, 600)) return page('Too many tries', '<p>Wait a few minutes and try again.</p>', 429);
+      wait = `rvq_${secret()}`;
+      number = await session.askOwner(conn, { ...ask, request: await sha256(wait), name: client.name, place });
+      if (!number) return page('Link not found', '<p>This MCP link was disconnected.</p>', 404);
     }
 
-    const u = new URL(redirect);
-    const place = u.protocol === 'https:' ? u.host : u.protocol === 'http:' ? 'an app on this computer' : `the app "${u.protocol.slice(0, -1)}"`;
     const hidden = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'resource', 'scope']
       .filter((k) => p.has(k)).map((k) => `<input type="hidden" name="${k}" value="${esc(q(k))}">`).join('');
     return page(
-      'Connect to your vault',
+      'Approve in RubiVault',
       `<p><b>${esc(client.name)}</b> wants to ${client.access === 'write' ? '<b>read and change</b>' : '<b>read</b>'} your notes. Access goes to <b>${esc(place)}</b>.</p>
-       <p>In RubiVault, open <b>Connect AI</b>, find the link <b>${esc(client.connection)}</b> and tap <b>Get code</b>. Only continue if you started this yourself.</p>
-       ${error && `<p class="error" role="alert">${esc(error)}</p>`}
-       <form method="post" action="${esc(`${issuer}/authorize`)}">${hidden}
-         <label for="pair">Code from the app</label>
-         <input id="pair" name="pair" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" maxlength="12" autofocus>
-         <button>Connect</button><button name="deny" value="1" class="plain">Cancel</button>
+       <p>Open the RubiVault app and tap <b>Approve</b>. Check that it shows this number:</p>
+       <p class="number">${esc(number)}</p>
+       <p id="state" role="status">Waiting for you to approve…</p>
+       <a class="button phone" href="rubivault://connect">Open RubiVault</a>
+       <form method="post" action="${esc(`${issuer}/authorize`)}">${hidden}<input type="hidden" name="request" value="${esc(wait)}">
+         <button id="go" class="plain">I approved it</button>
        </form>`,
-      error ? 401 : 200,
-      u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : u.protocol,
+      200,
+      formTarget,
+      `const form = document.querySelector('form'), state = document.getElementById('state');
+       let busy = false;
+       async function look() {
+         if (busy) return;
+         busy = true;
+         try {
+           const r = await fetch(${JSON.stringify(`${issuer}/wait`)}, { method: 'POST', body: new URLSearchParams({ request: form.request.value }) });
+           const now = r.ok ? (await r.json()).state : 'waiting';
+           if (now !== 'waiting') {
+             clearInterval(timer);
+             state.textContent = now === 'approved' ? 'Approved. Taking you back…' : now === 'denied' ? 'You said no. Taking you back…' : 'This request ran out.';
+             document.getElementById('go').textContent = 'Continue';
+             form.requestSubmit();
+           }
+         } catch {}
+         busy = false;
+       }
+       const timer = setInterval(look, 2000);
+       document.addEventListener('visibilitychange', () => document.hidden || look());`,
     );
+  }
+
+  if (action === 'wait') {
+    if (request.method !== 'POST') return fail('invalid_request', 'Use POST', 405);
+    const p = new URLSearchParams(await request.text());
+    return json({ state: await session.requestState(conn, await sha256(p.get('request') ?? '')) });
   }
 
   if (action === 'token') {
@@ -163,14 +190,15 @@ export async function oauth(request, { origin, vault, conn, action, session, lim
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function page(title, body, status = 200, formTarget = '') {
+function page(title, body, status = 200, formTarget = '', script = '') {
+  const nonce = script && secret();
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>${esc(title)} · RubiVault</title><style>
 body{background:#000;color:#ececec;font:16px/1.5 system-ui,sans-serif;max-width:420px;margin:12vh auto;padding:0 20px}
-h1{font-size:24px}p{color:#b5b5b5}b{color:#fff;overflow-wrap:anywhere}label{display:block;margin:24px 0 6px}
-input{width:100%;box-sizing:border-box;background:#141414;border:1px solid #333;border-radius:10px;color:#fff;font:22px ui-monospace,monospace;letter-spacing:3px;padding:12px;text-align:center}
-button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;background:#fff;color:#000;font:600 16px system-ui;cursor:pointer}
-.plain{background:#141414;color:#ececec}.error{color:#ff8a8a}</style><h1>${esc(title)}</h1>${body}</html>`;
+h1{font-size:24px}p{color:#b5b5b5}b{color:#fff;overflow-wrap:anywhere}
+button,.button{display:block;box-sizing:border-box;text-align:center;text-decoration:none;width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;background:#fff;color:#000;font:600 16px system-ui;cursor:pointer}
+.plain{background:#141414;color:#ececec}.number{font:700 52px/1.1 system-ui;letter-spacing:8px;color:#fff;text-align:center;margin:28px 0}
+#state{text-align:center}.phone{display:none}@media(pointer:coarse){.phone{display:block}}</style><h1>${esc(title)}</h1>${body}${script && `<script nonce="${nonce}">${script}</script>`}</html>`;
   return new Response(html, {
     status,
     headers: {
@@ -179,7 +207,7 @@ button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;backg
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
       // Browsers apply form-action to the redirect that follows the form, so the client's address is listed too.
-      'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${formTarget}`,
+      'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; ${script && `script-src 'nonce-${nonce}'; connect-src 'self'; `}base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${formTarget}`,
     },
   });
 }

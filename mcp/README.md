@@ -41,7 +41,7 @@ Web apps can't start a program from a GitHub repository. They need a server at a
 
 **Users** need no account. In the phone app: sidebar, **Connect AI**, choose what the AI may do, **Generate MCP Link**, **Copy Link**.
 
-- Apps that sign in through the browser (ChatGPT, Claude): paste the link as a custom connector. When the RubiVault page opens, type the code from **Get code**.
+- Apps that sign in through the browser (ChatGPT, Claude): paste the link as a custom connector. When the RubiVault page opens, tap **Approve** in the app.
 - Apps that take a token: use the link as a remote (Streamable HTTP) MCP server and send the token as `Authorization: Bearer ...`. For example, Gemini CLI's `settings.json`:
 
 ```json
@@ -57,13 +57,17 @@ The link alone opens nothing: it holds no credential.
 | Vault | One Durable Object per phone. No D1, no other database |
 | Phone's credential | 256-bit random, kept in the phone's keychain / keystore |
 | AI connection | Its own link, 256-bit bearer token and read or write permission. Up to 20 per vault |
-| Browser sign-in | OAuth 2.1 with PKCE. Approved with a one-time code (10 minutes, 5 tries). Access lasts 1 hour and renews itself |
+| Browser sign-in | OAuth 2.1 with PKCE. The page waits up to 10 minutes for **Approve** in the app; both show the same number. Access lasts 1 hour and renews itself |
 | On the server | Only SHA-256 hashes of credentials. The notes themselves are stored readable, not end-to-end encrypted |
 | Regenerate, Disconnect | Take effect on the next request |
 | Sync | On start, on return to the app, after edits and every 30 seconds while open. If a note changed on both sides, both versions are kept |
 | Limits | 20,000 notes or 200 MB per vault, 1.9 MB per note, 240 requests a minute per connection |
 
 Losing the phone, or uninstalling the app on Android, loses the only credential for that cloud vault. It can't be recovered.
+
+### Website
+
+[`cloudflare/site/`](../cloudflare/site/index.html) is served at the Worker's own address.
 
 ### Deploy
 

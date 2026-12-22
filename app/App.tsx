@@ -6,6 +6,7 @@ import {
   AppState,
   BackHandler,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +22,7 @@ import { Galaxy } from './src/Galaxy';
 import { Graph, allTags, buildGraph, localGraph } from './src/graph';
 import { Markdown, splitFrontmatter } from './src/Markdown';
 import * as I from './src/icons';
+import { ApproveSheet } from './src/ApproveSheet';
 import { ConnectScreen } from './src/ConnectScreen';
 import { editor, onSync, syncNow, syncSoon } from './src/cloud';
 import { Designer } from './src/DesignerSheet';
@@ -131,6 +133,17 @@ function Main() {
   });
 
   const openNote = (path: string) => go({ kind: 'note', path });
+
+  // rubivault://connect, from the page an AI app opens to sign in.
+  useEffect(() => {
+    const visit = (url?: string | null) => {
+      if (url?.startsWith('rubivault://connect')) go({ kind: 'connect' });
+    };
+    void Linking.getInitialURL().then(visit, () => {});
+    const sub = Linking.addEventListener('url', (e) => visit(e.url));
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openOrCreate = (name: string, folder = '00-Inbox') => {
     const target = name.split('#')[0].trim();
@@ -247,6 +260,7 @@ function Main() {
           <SearchScreen vault={vault} query={query} onQuery={setQuery} onOpen={openNote} />
         )}
       </Sidebar>
+      <ApproveSheet />
     </View>
   );
 }

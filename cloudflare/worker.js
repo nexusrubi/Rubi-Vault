@@ -19,17 +19,17 @@ const MAX_CONNECTIONS = 20;
 const KEEP_ACTIVITY = 1000;
 const CALLS_PER_MINUTE = 240;
 const MINUTE = 60_000;
-const CODE_LIFE = 10 * MINUTE;
+const REQUEST_LIFE = 10 * MINUTE;
+const MAX_REQUESTS = 5; // waiting for the owner, per link
 const ACCESS_LIFE = 60 * MINUTE;
 const REFRESH_LIFE = 90 * 24 * 60 * MINUTE;
 
 const V = '[a-z2-7]{26}';
 const C = '[a-z2-7]{16}';
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
-const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RE = {
   mcp: new RegExp(`^/mcp/(${V})/(${C})/?$`),
-  oauth: new RegExp(`^/oauth/(${V})/(${C})/(register|authorize|token)$`),
+  oauth: new RegExp(`^/oauth/(${V})/(${C})/(register|authorize|wait|token)$`),
   resource: new RegExp(`^/\\.well-known/oauth-protected-resource/mcp/(${V})/(${C})/?$`),
   server: new RegExp(`^/\\.well-known/(?:oauth-authorization-server|openid-configuration)/oauth/(${V})/(${C})/?$`),
   serverInside: new RegExp(`^/oauth/(${V})/(${C})/\\.well-known/(?:oauth-authorization-server|openid-configuration)$`),
@@ -98,7 +98,7 @@ async function route(request, env, url) {
   const bearer = request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1].trim() ?? '';
   let m;
 
-  if (pathname === '/' || pathname === '/health') return new Response('RubiVault MCP. Open Connect AI in the RubiVault app to get your link.', { headers: CORS });
+  if (pathname === '/health') return new Response('RubiVault MCP. Open Connect AI in the RubiVault app to get your link.', { headers: CORS });
 
   /* ----- Discovery and sign-in for MCP clients ----- */
   if ((m = pathname.match(RE.resource)))
@@ -178,12 +178,15 @@ async function route(request, env, url) {
         if (out && !out.error) out = { connection: withLink(out), token: keys.token };
         break;
       }
-      case 'POST connections/:id/code': {
-        const code = pick(CODE_LETTERS, 8);
-        out = await session.startPairing(device, id, await sha256(code));
-        if (out && !out.error) out = { code: `${code.slice(0, 4)}-${code.slice(4)}`, expires: out.expires };
+      case 'POST connections/:id/code':
+        throw new Refused(410, 'Update RubiVault. Codes were replaced by an Approve button.');
+      case 'GET requests':
+        out = await session.requests(device);
         break;
-      }
+      case 'POST requests/:id/approve':
+      case 'POST requests/:id/deny':
+        out = await session.answer(device, id, action === 'approve');
+        break;
       case 'PATCH connections/:id':
         out = await session.setAccess(device, id, (await readJson(request)).access);
         if (out && !out.error) out = { connection: withLink(out) };
@@ -242,6 +245,13 @@ export class Session extends DurableObject {
     this.sql = ctx.storage.sql;
     // Nothing is written here: asking for a made-up vault must not create one.
     this.#ready = this.#has('meta');
+    if (this.#ready && !this.#has('requests')) this.#addRequests(); // vaults from before the Approve button
+  }
+
+  /** Sign-ins waiting for the owner. `ok`: null until answered, then 1 or 0. */
+  #addRequests() {
+    this.sql.exec(`CREATE TABLE requests (hash TEXT PRIMARY KEY, conn TEXT NOT NULL, client TEXT NOT NULL, redirect TEXT NOT NULL,
+      challenge TEXT NOT NULL, name TEXT NOT NULL, place TEXT NOT NULL, number TEXT NOT NULL, expires INTEGER NOT NULL, ok INTEGER)`);
   }
 
   #has(table) {
@@ -303,7 +313,7 @@ export class Session extends DurableObject {
         CREATE TABLE notes (path TEXT PRIMARY KEY COLLATE NOCASE, text TEXT NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX notes_rev ON notes (rev);
         CREATE TABLE connections (id TEXT PRIMARY KEY, name TEXT NOT NULL, access TEXT NOT NULL, token TEXT NOT NULL,
-          created INTEGER NOT NULL, used INTEGER, client TEXT, pair TEXT, pair_expires INTEGER, pair_tries INTEGER);
+          created INTEGER NOT NULL, used INTEGER, client TEXT);
         CREATE TABLE codes (hash TEXT PRIMARY KEY, conn TEXT NOT NULL, client TEXT NOT NULL, redirect TEXT NOT NULL,
           challenge TEXT NOT NULL, expires INTEGER NOT NULL);
         CREATE TABLE tokens (hash TEXT PRIMARY KEY, conn TEXT NOT NULL, family TEXT NOT NULL, client TEXT NOT NULL,
@@ -311,6 +321,7 @@ export class Session extends DurableObject {
         CREATE TABLE activity (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, conn TEXT NOT NULL,
           name TEXT NOT NULL, tool TEXT NOT NULL, target TEXT NOT NULL, ok INTEGER NOT NULL, detail TEXT);
       `);
+      this.#addRequests();
       this.sql.exec("INSERT INTO meta VALUES ('device', ?), ('rev', 0), ('client_key', ?)", device, secret());
     });
     return (this.#ready = true);
@@ -356,7 +367,7 @@ export class Session extends DurableObject {
   }
 
   #revoke(id) {
-    for (const t of ['tokens', 'codes']) this.sql.exec(`DELETE FROM ${t} WHERE conn = ?`, id);
+    for (const t of ['tokens', 'codes', 'requests']) this.sql.exec(`DELETE FROM ${t} WHERE conn = ?`, id);
     this.sql.exec('DELETE FROM connections WHERE id = ?', id);
     this.#calls.delete(id);
   }
@@ -421,28 +432,58 @@ export class Session extends DurableObject {
     return { ...info, access: c.access, connection: c.name };
   }
 
-  startPairing(device, id, pair) {
-    if (!this.owns(device)) return null;
-    if (!this.#connection(id)) return { error: 'No such connection', status: 404 };
-    const expires = Date.now() + CODE_LIFE;
-    this.sql.exec('UPDATE connections SET pair = ?, pair_expires = ?, pair_tries = 0 WHERE id = ?', pair, expires, id);
-    return { expires };
+  /** Remembers a sign-in until the owner answers it in the app. Returns the number both screens show. */
+  askOwner(conn, { request, client, redirect, challenge, name, place }) {
+    if (!this.#ready || !this.#connection(conn)) return null;
+    const number = String(crypto.getRandomValues(new Uint32Array(1))[0] % 9000 + 1000);
+    this.#tx(() => {
+      this.sql.exec('DELETE FROM requests WHERE expires < ?', Date.now());
+      this.sql.exec('DELETE FROM requests WHERE conn = ? AND hash NOT IN (SELECT hash FROM requests WHERE conn = ? ORDER BY expires DESC LIMIT ?)', conn, conn, MAX_REQUESTS - 1);
+      this.sql.exec('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)', request, conn, client, redirect, challenge, name, place, number, Date.now() + REQUEST_LIFE);
+    });
+    return number;
   }
 
-  /** Checks the one-time code. It works once, for 10 minutes, and dies after 5 wrong tries. */
-  approve(conn, { pair, code, client, redirect, challenge, name }) {
-    if (!this.#ready) return false;
+  #request(conn, hash) {
+    return this.#rows('SELECT * FROM requests WHERE hash = ? AND conn = ? AND expires > ?', hash, conn, Date.now())[0];
+  }
+
+  requestState(conn, hash) {
+    const r = this.#ready && this.#request(conn, hash);
+    return !r ? 'gone' : r.ok === null ? 'waiting' : r.ok ? 'approved' : 'denied';
+  }
+
+  #waiting() {
+    return this.#rows(
+      `SELECT r.hash AS id, r.name, r.place, r.number, r.expires, c.access FROM requests r JOIN connections c ON c.id = r.conn
+       WHERE r.ok IS NULL AND r.expires > ? ORDER BY r.expires DESC`, Date.now());
+  }
+
+  requests(device) {
+    return this.owns(device) ? { requests: this.#waiting() } : null;
+  }
+
+  answer(device, id, ok) {
+    if (!this.owns(device)) return null;
+    const done = this.sql.exec('UPDATE requests SET ok = ? WHERE hash = ? AND ok IS NULL AND expires > ?', ok ? 1 : 0, String(id), Date.now()).rowsWritten;
+    if (done && ok) {
+      const r = this.#rows('SELECT conn, name FROM requests WHERE hash = ?', String(id))[0];
+      this.#nameAfter(r.conn, r.name);
+    }
+    return done ? { requests: this.#waiting() } : { error: 'This request ran out. Connect again from the AI app.', status: 410 };
+  }
+
+  /** Turns an approved request into a code for the client, once, and only for the exact sign-in the owner saw. */
+  redeem(conn, { request, code, client, redirect, challenge }) {
+    if (!this.#ready) return { state: 'gone' };
     return this.#tx(() => {
-      const c = this.#rows('SELECT pair, pair_expires, pair_tries FROM connections WHERE id = ?', conn)[0];
-      if (!c?.pair || c.pair_expires < Date.now()) return false;
-      if (c.pair !== pair) {
-        this.sql.exec('UPDATE connections SET pair_tries = pair_tries + 1, pair = CASE WHEN pair_tries >= 4 THEN NULL ELSE pair END WHERE id = ?', conn);
-        return false;
-      }
-      this.sql.exec('UPDATE connections SET pair = NULL WHERE id = ?', conn);
-      this.#nameAfter(conn, name);
+      const r = this.#request(conn, request);
+      if (!r || r.client !== client || r.redirect !== redirect || r.challenge !== challenge) return { state: 'gone' };
+      if (r.ok === null) return { state: 'waiting', number: r.number };
+      this.sql.exec('DELETE FROM requests WHERE hash = ?', request);
+      if (!r.ok) return { state: 'denied' };
       this.sql.exec('INSERT INTO codes VALUES (?, ?, ?, ?, ?, ?)', code, conn, client, redirect, challenge, Date.now() + MINUTE);
-      return true;
+      return { state: 'approved' };
     });
   }
 
@@ -649,7 +690,7 @@ export class Session extends DurableObject {
       out.push({ path: n.path, text: n.deleted ? null : n.text, rev: n.rev });
       bytes += n.text.length + 100;
     }
-    return { results, changes: out, cursor: more ? out.at(-1).rev : top, more };
+    return { results, changes: out, cursor: more ? out.at(-1).rev : top, more, requests: this.#waiting() };
   }
 
   #apply(ch) {

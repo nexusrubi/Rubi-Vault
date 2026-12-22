@@ -30,7 +30,6 @@ export { default as RotateCcw } from 'lucide-react-native/icons/rotate-ccw';
 export { default as Sparkles } from 'lucide-react-native/icons/sparkles';
 export { default as Bot } from 'lucide-react-native/icons/bot';
 export { default as Copy } from 'lucide-react-native/icons/copy';
-export { default as KeyRound } from 'lucide-react-native/icons/key-round';
 export { default as Link } from 'lucide-react-native/icons/link';
 export { default as RefreshCw } from 'lucide-react-native/icons/refresh-cw';
 export { default as Unplug } from 'lucide-react-native/icons/unplug';

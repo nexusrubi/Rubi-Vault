@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as cloud from './cloud';
 import type { Access, Activity, Connection } from './cloud';
 import { CLOUD_URL } from './config';
@@ -75,8 +75,14 @@ export function ConnectScreen() {
       setStatus(s);
       if (s.phase === 'ok') refresh().catch(() => {});
     });
+    // An approved link takes the name of the AI app.
+    const answered = cloud.onSignIns((r) => !r.length && refresh().catch(() => {}));
+    // Someone on this screen is probably connecting an AI right now.
+    const ask = setInterval(() => AppState.currentState === 'active' && cloud.checkSignIns().catch(() => {}), 3000);
     return () => {
       alive.current = false;
+      clearInterval(ask);
+      answered();
       off();
     };
   }, [act, refresh]);
@@ -202,13 +208,7 @@ export function ConnectScreen() {
 }
 
 function ConnectionCard({ c, busy, act }: { c: Connection; busy: string; act: (what: string, fn: () => Promise<unknown>) => Promise<void> }) {
-  const [code, setCode] = useState<{ code: string; expires: number } | null>(null);
   const [copied, setCopied] = useState('');
-  useEffect(() => {
-    if (!code) return;
-    const t = setTimeout(() => setCode(null), Math.max(0, code.expires - Date.now()));
-    return () => clearTimeout(t);
-  }, [code]);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(''), 2000);
@@ -231,23 +231,7 @@ function ConnectionCard({ c, busy, act }: { c: Connection; busy: string; act: (w
         {c.link}
       </Text>
       <Button icon={I.Copy} text={copied === 'link' ? 'Copied' : 'Copy Link'} bright onPress={() => copy('link', c.link)} />
-      <Text style={s.p}>Paste the link in your AI app as a custom connector or MCP server. When a sign-in page opens, type a code from here.</Text>
-      {code ? (
-        <View>
-          <Text style={s.code} selectable accessibilityLabel={`Sign-in code ${code.code}`}>
-            {code.code}
-          </Text>
-          <Text style={[s.when, s.center]}>Works once, for 10 minutes. Don't share it.</Text>
-        </View>
-      ) : (
-        <Button
-          icon={I.KeyRound}
-          text="Get code"
-          busy={busy === `code${c.id}`}
-          disabled={off}
-          onPress={() => act(`code${c.id}`, async () => setCode(await cloud.signInCode(c.id)))}
-        />
-      )}
+      <Text style={s.p}>Paste the link in your AI app as a custom connector or MCP server. Then come back here and tap Approve.</Text>
       <Button
         text={copied === 'token' ? 'Copied. Treat it like a password' : 'Copy bearer token instead'}
         disabled={off}
@@ -297,7 +281,7 @@ function Chip(p: { text: string; on: boolean; onPress: () => void; disabled?: bo
 }
 
 type ButtonProps = { text: string; onPress: () => void; icon?: typeof I.Link; bright?: boolean; busy?: boolean; disabled?: boolean };
-function Button(p: ButtonProps) {
+export function Button(p: ButtonProps) {
   const color = p.bright ? '#000' : C.text;
   return (
     <Pressable
@@ -336,7 +320,6 @@ const s = StyleSheet.create({
   fill: { flex: 1, backgroundColor: '#000' },
   page: { paddingHorizontal: 20, paddingBottom: 40, gap: 12 },
   grow: { flex: 1 },
-  center: { textAlign: 'center' },
   h1: { color: C.text, fontSize: 30, fontWeight: '700', letterSpacing: -0.5, paddingTop: 8 },
   p: { color: '#a8a8a8', fontSize: 14, lineHeight: 20 },
   strong: { color: C.text, fontWeight: '600' },
@@ -366,7 +349,6 @@ const s = StyleSheet.create({
   btnBright: { backgroundColor: '#fff', borderColor: '#fff' },
   btnText: { fontSize: 14.5, fontWeight: '600' },
   link: { color: '#c9c9c9', fontSize: 12.5, fontFamily: 'monospace', backgroundColor: '#141414', borderRadius: 8, padding: 10 },
-  code: { color: '#fff', fontSize: 32, fontWeight: '700', letterSpacing: 4, textAlign: 'center' },
   when: { color: '#7d7d7d', fontSize: 12 },
   logRow: { borderBottomWidth: 1, borderBottomColor: '#1a1a1a', paddingBottom: 10, gap: 3 },
   logText: { color: '#b5b5b5', fontSize: 14 },
