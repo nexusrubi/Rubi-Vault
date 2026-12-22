@@ -63,3 +63,10 @@ export class Directory extends Entry {
 }
 
 export const Paths = { document: new Directory('/doc') };
+
+// Pictures are kept as their blob or data address.
+export function importFile(from: string, to: File) {
+  to.create({ intermediates: true });
+  to.writeSync(from);
+}
+export const uriOf = (f: File) => f.textSync();

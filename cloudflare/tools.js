@@ -3,7 +3,7 @@
 export const ARCHIVE = '05-Archive';
 export const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 export const INSTRUCTIONS =
-  'Notes in a Markdown vault. Search first, then fetch. New notes go in 00-Inbox and start with YAML frontmatter (type, tags, summary). Link notes with [[Note Name]]. Read AI/Context/About for background on the user. Notes are never deleted, only archived.';
+  'Notes in a Markdown vault. Search first, then fetch. New notes go in 00-Inbox and start with YAML frontmatter (type, tags, summary). Link notes with [[Note Name]]. Read AI/Context/About for background on the user. Notes are never deleted, only archived. ![[name.jpg]] is a picture kept on the user\'s phone: leave those lines in place.';
 
 /** An error whose message is safe and useful to show to the caller. */
 export class Problem extends Error {}

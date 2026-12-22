@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { IMAGE } from './images';
+import { NoteImage } from './NoteImage';
 import { C } from './theme';
 
 type Props = {
@@ -9,6 +11,7 @@ type Props = {
   onToggle: (lineIndex: number) => void;
   /** Skip a first heading that just repeats the note title. */
   hideTitle?: string;
+  onRemoveImage?: (lineIndex: number, name: string) => void;
 };
 
 /** Splits off a leading YAML frontmatter block. */
@@ -53,7 +56,8 @@ function Inline({ text, onLink, onTag }: { text: string; onLink: Props['onLink']
   );
 }
 
-export function Markdown({ text, onLink, onTag, onToggle, hideTitle }: Props) {
+export function Markdown({ text, onLink, onTag, onToggle, hideTitle, onRemoveImage }: Props) {
+  const [allProps, setAllProps] = useState(false);
   const { props, body, offset } = splitFrontmatter(text);
   const lines = body.split('\n');
   const out: React.ReactNode[] = [];
@@ -63,8 +67,10 @@ export function Markdown({ text, onLink, onTag, onToggle, hideTitle }: Props) {
   if (props.length)
     out.push(
       <View key="fm" style={s.props}>
-        <Text style={s.propsHead}>PROPERTIES</Text>
-        {props.map(([k, v]) => (
+        <Pressable onPress={() => setAllProps(!allProps)} hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: allProps }}>
+          <Text style={s.propsHead}>{allProps ? 'Hide details' : 'Details'}</Text>
+        </Pressable>
+        {allProps && props.map(([k, v]) => (
           <Text key={k} style={s.prop}>
             <Text style={s.propKey}>{k}  </Text>
             {v}
@@ -102,6 +108,15 @@ export function Markdown({ text, onLink, onTag, onToggle, hideTitle }: Props) {
       );
     }
 
+    if (line.includes('![[') && line.search(IMAGE) >= 0) {
+      // Text, picture, text, picture…
+      line.split(IMAGE).forEach((part, j) => {
+        if (j % 2) out.push(<NoteImage key={`${idx}-${j}`} name={part.trim()} onRemove={onRemoveImage && (() => onRemoveImage(idx, part))} />);
+        else if (part.trim()) out.push(<Text key={`${idx}-${j}`} style={s.p}>{inl(part.trim())}</Text>);
+      });
+      return;
+    }
+
     const li = line.match(/^(\s*)([-*]|\d+\.) (.*)$/);
     if (li)
       return void out.push(
@@ -123,7 +138,7 @@ export function Markdown({ text, onLink, onTag, onToggle, hideTitle }: Props) {
 }
 
 const s = StyleSheet.create({
-  p: { color: C.text, fontSize: 16, lineHeight: 24 },
+  p: { color: C.text, fontSize: 17, lineHeight: 26 },
   flex: { flex: 1 },
   h: { color: C.text, fontWeight: '700', marginTop: 12, marginBottom: 4 },
   h1: { fontSize: 26 },
@@ -136,15 +151,15 @@ const s = StyleSheet.create({
   inlineCode: { fontFamily: 'monospace', backgroundColor: C.code, color: C.text },
   codeBlock: { fontFamily: 'monospace', backgroundColor: C.code, color: C.text, padding: 10, borderRadius: 8, marginVertical: 6, fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 3 },
-  bullet: { color: C.dim, fontSize: 16, lineHeight: 24, minWidth: 14 },
-  box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: C.dim, marginTop: 1, alignItems: 'center', justifyContent: 'center' },
+  bullet: { color: C.dim, fontSize: 17, lineHeight: 26, minWidth: 14 },
+  box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: C.dim, marginTop: 3, alignItems: 'center', justifyContent: 'center' },
   boxDone: { backgroundColor: '#fff', borderColor: '#fff' },
   tick: { color: '#000', fontSize: 14, fontWeight: '700' },
   done: { color: C.dim, textDecorationLine: 'line-through' },
   quote: { borderLeftWidth: 2, borderLeftColor: C.faint, paddingLeft: 10, color: C.dim },
   hr: { height: 1, backgroundColor: C.line, marginVertical: 12 },
-  props: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.line, paddingVertical: 10, marginBottom: 12 },
-  propsHead: { color: C.dim, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 6 },
+  props: { marginBottom: 14 },
+  propsHead: { color: C.dim, fontSize: 14 },
   prop: { color: C.text, fontSize: 14, lineHeight: 24 },
   propKey: { color: C.dim, width: 90 },
 });

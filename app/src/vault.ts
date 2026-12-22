@@ -7,6 +7,13 @@ export type Vault = { notes: Note[]; folders: string[] };
 const root = () => new Directory(Paths.document, 'RubiVault');
 const fileAt = (path: string) => new File(root(), ...path.split('/'));
 
+/** Pictures live in Attachments/, next to the notes. */
+export const imageFile = (name: string) => new File(root(), 'Attachments', name);
+export function ensureAttachments() {
+  const d = new Directory(root(), 'Attachments');
+  if (!d.exists) d.create({ intermediates: true });
+}
+
 export function ensureVault() {
   const r = root();
   if (r.exists) return;
@@ -113,12 +120,16 @@ export function archiveNote(path: string) {
 
 export function renameNote(path: string, newName: string) {
   const clean = newName.replace(/[\/\\:*?"<>|]/g, '').trim();
-  if (!clean) return path;
+  const text = noteText(path);
+  if (!clean || text === null) return path;
   const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
   const target = folder + clean + '.md';
   if (target === path || noteExists(target)) return path;
   const oldName = path.split('/').pop()!.slice(0, -3);
-  saveNote(target, noteText(path) ?? '');
+  // A heading that repeats the title changes with it.
+  const heading = text.match(/^(?:---\n[\s\S]*?\n---\n)?\s*# (.*)$/m);
+  const same = heading?.index === 0 && heading[1].trim() === oldName;
+  saveNote(target, same ? heading[0].slice(0, -heading[1].length) + clean + text.slice(heading[0].length) : text);
   removeNote(path);
   // Keep every [[link]] pointing at the renamed note.
   const link = new RegExp(`\\[\\[${oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\]|#])`, 'gi');
@@ -126,6 +137,16 @@ export function renameNote(path: string, newName: string) {
     const next = n.text.replace(link, () => '[[' + clean);
     if (next !== n.text) saveNote(n.path, next);
   }
+  return target;
+}
+
+/** Links are by name, so they keep working. */
+export function moveNote(path: string, folder: string) {
+  const text = noteText(path);
+  const target = `${folder}/${path.split('/').pop()}`;
+  if (text === null || target === path || noteExists(target)) return path;
+  saveNote(target, text);
+  removeNote(path);
   return target;
 }
 

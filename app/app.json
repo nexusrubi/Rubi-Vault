@@ -36,6 +36,14 @@
         {
           "faceIDPermission": false
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "RubiVault adds the pictures you choose to your notes.",
+          "cameraPermission": "RubiVault uses the camera when you take a picture for a note.",
+          "microphonePermission": false
+        }
       ]
     ]
   }

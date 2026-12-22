@@ -6,8 +6,8 @@ export const C = {
   cardHi: '#161616',
   line: '#1f1f1f',
   text: '#ececec',
-  dim: '#8c8c8c',
-  faint: '#4d4d4d',
+  dim: '#a3a3a3',
+  faint: '#7d7d7d',
   ruby: '#ffffff', // accent is plain white
   rubyDeep: '#d4d4d4',
   rubySoft: '#1c1c1c',
