@@ -6,7 +6,7 @@
 //   rvo_ / rvr_                  short-lived OAuth access token / refresh token of one AI connection
 // Only SHA-256 hashes of these are stored. An MCP link holds ids, never a credential.
 import { DurableObject } from 'cloudflare:workers';
-import { oauth, pick, secret, serverMetadata, sha256 } from './oauth.js';
+import { oauth, pick, secret, serverMetadata, sha256, page } from './oauth.js';
 import { ARCHIVE, INSTRUCTIONS, PROTOCOLS, Problem, TOOLS, assertWritable, baseName, checkArgs, cleanPath, isWrite, toolList } from './tools.js';
 
 const KB = 1024;
@@ -90,6 +90,30 @@ async function readJson(request) {
   }
 }
 
+// The newest builds, published by .github/workflows/build-app.yml. Too big for static assets, so they are passed through.
+const RELEASE = 'https://github.com/nexusrubi/Rubi-Vault/releases/download/app-latest/';
+const DOWNLOADS = {
+  '/download/RubiVault.apk': { file: 'RubiVault.apk', type: 'application/vnd.android.package-archive' },
+  '/download/RubiVault.ipa': { file: 'RubiVault-unsigned.ipa', type: 'application/octet-stream' },
+};
+
+async function download(request, { file, type }) {
+  const range = request.headers.get('range');
+  const from = await fetch(RELEASE + file, { method: request.method, headers: { 'user-agent': 'RubiVault', ...(range && { range }) } }).catch(() => null);
+  if (!from?.ok) {
+    await from?.body?.cancel();
+    return page('Almost ready', '<p>A new version is being built. Try again in a few minutes.</p><a class="button" href="/#get">Back to RubiVault</a>', 503);
+  }
+  const headers = new Headers({
+    'content-type': type,
+    'content-disposition': `attachment; filename="${file.replace('-unsigned', '')}"`,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  for (const h of ['content-length', 'content-range', 'accept-ranges', 'etag']) if (from.headers.has(h)) headers.set(h, from.headers.get(h));
+  return new Response(from.body, { status: from.status, headers });
+}
+
 async function route(request, env, url) {
   const { pathname, origin } = url;
   const vaultOf = (id) => env.SESSIONS.getByName(`v:${id}`);
@@ -99,6 +123,8 @@ async function route(request, env, url) {
   let m;
 
   if (pathname === '/health') return new Response('RubiVault MCP. Open Connect AI in the RubiVault app to get your link.', { headers: CORS });
+
+  if (Object.hasOwn(DOWNLOADS, pathname) && ['GET', 'HEAD'].includes(request.method)) return download(request, DOWNLOADS[pathname]);
 
   /* ----- Discovery and sign-in for MCP clients ----- */
   if ((m = pathname.match(RE.resource)))

@@ -105,6 +105,16 @@ function phone(token, notes = {}, seed = {}) {
 
 /* ----- Authentication ----- */
 
+test('the app downloads from the site itself', async () => {
+  const apk = await fetch(`${BASE}/download/RubiVault.apk`, { redirect: 'manual' });
+  assert.equal(apk.status, 200);
+  assert.equal(apk.headers.get('content-disposition'), 'attachment; filename="RubiVault.apk"');
+  assert.equal(await apk.text(), 'apk bytes');
+  const ipa = await fetch(`${BASE}/download/RubiVault.ipa`, { redirect: 'manual' });
+  assert.equal(ipa.status, 503);
+  assert.match(await ipa.text(), /being built/);
+});
+
 test('requests without a valid credential are refused', async () => {
   const u = await user();
   assert.equal(await ping(u.conn.link), 401);

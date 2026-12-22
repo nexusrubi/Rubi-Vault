@@ -190,7 +190,7 @@ export async function oauth(request, { origin, vault, conn, action, session, lim
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function page(title, body, status = 200, formTarget = '', script = '') {
+export function page(title, body, status = 200, formTarget = '', script = '') {
   const nonce = script && secret();
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>${esc(title)} · RubiVault</title><style>
