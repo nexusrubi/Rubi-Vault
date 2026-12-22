@@ -109,6 +109,7 @@ export async function oauth(request, { origin, vault, conn, action, session, lim
         client: await sha256(q('client_id')),
         redirect,
         challenge: q('code_challenge'),
+        name: client.name,
       });
       if (ok) return back({ code });
       error = 'That code is wrong or has expired. Get a new one in the app.';
@@ -121,7 +122,7 @@ export async function oauth(request, { origin, vault, conn, action, session, lim
     return page(
       'Connect to your vault',
       `<p><b>${esc(client.name)}</b> wants to ${client.access === 'write' ? '<b>read and change</b>' : '<b>read</b>'} your notes. Access goes to <b>${esc(place)}</b>.</p>
-       <p>In RubiVault, open <b>Connect AI</b>, find <b>${esc(client.connection)}</b> and tap <b>Get code</b>. Only continue if you started this yourself.</p>
+       <p>In RubiVault, open <b>Connect AI</b>, find the link <b>${esc(client.connection)}</b> and tap <b>Get code</b>. Only continue if you started this yourself.</p>
        ${error && `<p class="error" role="alert">${esc(error)}</p>`}
        <form method="post" action="${esc(`${issuer}/authorize`)}">${hidden}
          <label for="pair">Code from the app</label>

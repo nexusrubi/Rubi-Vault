@@ -349,6 +349,12 @@ export class Session extends DurableObject {
     return this.#connection(id);
   }
 
+  /** New links get the name of the first AI that connects, for the list and the activity log. */
+  #nameAfter(id, client) {
+    const name = String(client ?? '').trim().slice(0, 40);
+    if (name) this.sql.exec("UPDATE connections SET name = ? WHERE id = ? AND name = 'New link'", name, id);
+  }
+
   #revoke(id) {
     for (const t of ['tokens', 'codes']) this.sql.exec(`DELETE FROM ${t} WHERE conn = ?`, id);
     this.sql.exec('DELETE FROM connections WHERE id = ?', id);
@@ -424,7 +430,7 @@ export class Session extends DurableObject {
   }
 
   /** Checks the one-time code. It works once, for 10 minutes, and dies after 5 wrong tries. */
-  approve(conn, { pair, code, client, redirect, challenge }) {
+  approve(conn, { pair, code, client, redirect, challenge, name }) {
     if (!this.#ready) return false;
     return this.#tx(() => {
       const c = this.#rows('SELECT pair, pair_expires, pair_tries FROM connections WHERE id = ?', conn)[0];
@@ -434,6 +440,7 @@ export class Session extends DurableObject {
         return false;
       }
       this.sql.exec('UPDATE connections SET pair = NULL WHERE id = ?', conn);
+      this.#nameAfter(conn, name);
       this.sql.exec('INSERT INTO codes VALUES (?, ?, ?, ?, ?, ?)', code, conn, client, redirect, challenge, Date.now() + MINUTE);
       return true;
     });
@@ -514,6 +521,7 @@ export class Session extends DurableObject {
     switch (msg.method) {
       case 'initialize': {
         const { protocolVersion, clientInfo } = msg.params ?? {};
+        this.#nameAfter(c.id, clientInfo?.title ?? clientInfo?.name);
         if (typeof clientInfo?.name === 'string') this.sql.exec('UPDATE connections SET client = ? WHERE id = ?', clientInfo.name.slice(0, 80), c.id);
         return ok({
           protocolVersion: PROTOCOLS.includes(protocolVersion) ? protocolVersion : PROTOCOLS[0],

@@ -20,7 +20,7 @@ export function linksOf(n: Note) {
   return [...out];
 }
 
-/** Builds the note graph and lays it out with a small force simulation. */
+/** Builds the note graph. Its notes have no places yet: see layout and arrange. */
 export function buildGraph(v: Vault, opts: { includeGhosts?: boolean } = {}): Graph {
   const notes = v.notes.filter((n) => !n.name.startsWith('.') && !n.folder.startsWith('Templates'));
   const nodes: GNode[] = notes.map((n) => ({ id: n.path, name: n.name, folder: n.folder, x: 0, y: 0, deg: 0, length: n.text.length }));
@@ -45,13 +45,15 @@ export function buildGraph(v: Vault, opts: { includeGhosts?: boolean } = {}): Gr
       nodes[j].deg++;
     }
   });
-  layout(nodes, edges);
   return { nodes, edges };
 }
 
-function layout(nodes: GNode[], edges: GEdge[]) {
+/** Places notes with a small force simulation. Slow for big vaults, so only for the looks that need it. */
+export function layout(graph: Graph): Graph {
+  const nodes = graph.nodes.map((n) => ({ ...n }));
+  const edges = graph.edges;
   const n = nodes.length;
-  if (!n) return;
+  if (!n) return graph;
   // Golden-angle spiral start: deterministic and evenly spread.
   nodes.forEach((p, i) => {
     const r = 18 * Math.sqrt(i + 1);
@@ -62,6 +64,7 @@ function layout(nodes: GNode[], edges: GEdge[]) {
   const steps = n > 400 ? 120 : 260;
   const vel = { vx: new Float32Array(n), vy: new Float32Array(n) };
   for (let i = 0; i < steps; i++) step(nodes, edges, 1 - i / steps, vel);
+  return { ...graph, nodes };
 }
 
 export type Velocity = { vx: Float32Array; vy: Float32Array };
@@ -141,7 +144,7 @@ export function localGraph(v: Vault, path: string): Graph {
   const subset = v.notes.filter(
     (n) => n.path === path || out.has(n.name.toLowerCase()) || linksOf(n).includes(re),
   );
-  return buildGraph({ notes: subset, folders: [] });
+  return layout(buildGraph({ notes: subset, folders: [] }));
 }
 
 export function allTags(v: Vault) {

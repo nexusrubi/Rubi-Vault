@@ -36,19 +36,42 @@ function walk(dir: Directory, prefix: string, v: Vault) {
   }
 }
 
-export function loadVault(): Vault {
+// The app is the only one writing these files, so they are read once and kept in memory after that.
+let notes: Map<string, Note> | null = null;
+let folders = new Set<string>();
+let snapshot: Vault | null = null;
+
+function open() {
+  if (notes) return notes;
   ensureVault();
   const v: Vault = { notes: [], folders: [] };
   walk(root(), '', v);
-  v.notes.sort((a, b) => a.name.localeCompare(b.name));
-  v.folders.sort();
-  return v;
+  folders = new Set(v.folders);
+  return (notes = new Map(v.notes.map((n) => [n.path, n])));
+}
+
+function addFolders(path: string) {
+  for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) folders.add(path.slice(0, at));
+}
+
+/** The same object until something changes, so screens don't redraw for nothing. */
+export function loadVault(): Vault {
+  if (snapshot) return snapshot;
+  const all = open();
+  return (snapshot = { notes: [...all.values()].sort((a, b) => a.name.localeCompare(b.name)), folders: [...folders].sort() });
 }
 
 export function saveNote(path: string, text: string) {
+  const all = open();
+  if (all.get(path)?.text === text) return;
   const f = fileAt(path);
   if (!f.exists) f.create({ intermediates: true });
   f.writeSync(text);
+  const name = path.split('/').pop()!;
+  if (!name.startsWith('.'))
+    all.set(path, { path, name: name.slice(0, -3), folder: path.slice(0, Math.max(0, path.lastIndexOf('/'))), text, mtime: Date.now() });
+  addFolders(path);
+  snapshot = null;
 }
 
 export function noteExists(path: string) {
@@ -57,30 +80,34 @@ export function noteExists(path: string) {
 
 /** Null when there is no such note. */
 export function noteText(path: string) {
-  const f = fileAt(path);
-  return f.exists ? f.textSync() : null;
+  return open().get(path)?.text ?? null;
 }
 
 /** Only for sync, when a note was moved or archived somewhere else. */
 export function removeNote(path: string) {
   const f = fileAt(path);
   if (f.exists) f.delete();
+  open().delete(path);
+  snapshot = null;
 }
 
 export function createFolder(path: string) {
   const d = new Directory(root(), ...path.split('/'));
+  open();
   if (!d.exists) d.create({ intermediates: true });
+  addFolders(path + '/');
+  snapshot = null;
 }
 
 /** Notes are never deleted: they move to 05-Archive. */
 export function archiveNote(path: string) {
-  const f = fileAt(path);
   const name = path.split('/').pop()!;
   let target = '05-Archive/' + name;
   for (let i = 2; noteExists(target); i++) target = `05-Archive/${name.slice(0, -3)} ${i}.md`;
-  const text = f.textSync();
+  const text = noteText(path);
+  if (text === null) return path;
   saveNote(target, text);
-  f.delete();
+  removeNote(path);
   return target;
 }
 
@@ -91,7 +118,8 @@ export function renameNote(path: string, newName: string) {
   const target = folder + clean + '.md';
   if (target === path || noteExists(target)) return path;
   const oldName = path.split('/').pop()!.slice(0, -3);
-  fileAt(path).rename(clean + '.md');
+  saveNote(target, noteText(path) ?? '');
+  removeNote(path);
   // Keep every [[link]] pointing at the renamed note.
   const link = new RegExp(`\\[\\[${oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\]|#])`, 'gi');
   for (const n of loadVault().notes) {

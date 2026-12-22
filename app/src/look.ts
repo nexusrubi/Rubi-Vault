@@ -1,5 +1,5 @@
 import { File, Paths } from './fs';
-import type { GNode, Graph } from './graph';
+import { GNode, Graph, layout } from './graph';
 
 /** Everything about how the graph is drawn. The AI designer writes one of these. */
 export type Point = { x: number; y: number };
@@ -275,7 +275,8 @@ function along(strokes: Point[][], count: number): Point[] {
 /** Moves the notes into the look's shape. "free" keeps the live physics layout. */
 export function arrange(graph: Graph, look: Look): Graph {
   const n = graph.nodes.length;
-  if (look.shape === 'free' || !n) return graph;
+  if (!n) return graph;
+  if (look.shape === 'free') return layout(graph);
   const spots: Point[] = new Array(n);
   const byDeg = graph.nodes.map((_, i) => i).sort((a, b) => graph.nodes[b].deg - graph.nodes[a].deg);
   if (look.shape === 'galaxy') return onArms(graph, byDeg);

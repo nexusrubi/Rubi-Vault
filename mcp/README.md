@@ -39,7 +39,7 @@ Claude Code picks up `.mcp.json` in this repository by itself after `npm install
 Web apps can't start a program from a GitHub repository. They need a server at a public HTTPS address:
 [`cloudflare/`](../cloudflare/worker.js), a Cloudflare Worker that serves many users at once.
 
-**Users** need no account. In the phone app: sidebar, **Connect AI**, pick the AI app and what it may do, **Generate MCP Link**, **Copy Link**.
+**Users** need no account. In the phone app: sidebar, **Connect AI**, choose what the AI may do, **Generate MCP Link**, **Copy Link**.
 
 - Apps that sign in through the browser (ChatGPT, Claude): paste the link as a custom connector. When the RubiVault page opens, type the code from **Get code**.
 - Apps that take a token: use the link as a remote (Streamable HTTP) MCP server and send the token as `Authorization: Bearer ...`. For example, Gemini CLI's `settings.json`:

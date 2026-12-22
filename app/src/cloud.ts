@@ -99,8 +99,8 @@ async function api<T>(method: string, path: string, body?: unknown) {
 export const connections = async () => (await api<{ connections: Connection[] }>('GET', 'connections')).connections;
 export const activity = async () => (await api<{ activity: Activity[] }>('GET', 'activity')).activity;
 
-/** Makes this phone's own cloud vault the first time, then a link for one AI app. */
-export async function generateLink(name: string, access: Access, address: string) {
+/** Makes this phone's own cloud vault the first time, then a link. The server names it after the AI that signs in. */
+export async function generateLink(access: Access, address: string) {
   if (!(await getDevice())) {
     const base = cleanBase(address || CLOUD_URL);
     const made = await request<{ token: string }>(base, null, 'POST', 'vaults');
@@ -108,7 +108,7 @@ export async function generateLink(name: string, access: Access, address: string
     await setSecret(DEVICE, JSON.stringify(d));
     device = d;
   }
-  const r = await api<{ connection: Connection; token: string }>('POST', 'connections', { name, access });
+  const r = await api<{ connection: Connection; token: string }>('POST', 'connections', { name: 'New link', access });
   await setSecret(aiKey(r.connection.id), r.token);
   void syncNow();
   return r.connection;
@@ -144,6 +144,7 @@ export async function turnOff() {
   await setSecret(DEVICE, null);
   device = null;
   if (stateFile().exists) stateFile().delete();
+  stored = '';
   set({ phase: 'off' });
 }
 
@@ -174,10 +175,14 @@ function loadState(vault: string): SyncState {
   } catch {}
   return newState(vault);
 }
+let stored = '';
 function saveState(s: SyncState) {
+  const next = JSON.stringify(s);
+  if (next === stored) return;
   const f = stateFile();
   if (!f.exists) f.create();
-  f.writeSync(JSON.stringify(s));
+  f.writeSync(next);
+  stored = next;
 }
 
 const disk = {

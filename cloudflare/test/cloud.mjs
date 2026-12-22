@@ -304,6 +304,24 @@ test('sign-in cannot be forged', async () => {
   assert.equal(await reg(['https://chatgpt.com/connector/oauth/abc']), 201);
 });
 
+test('a new link is named after the AI that connects', async () => {
+  const u = await user();
+  const name = async () => (await api(u.token, 'GET', 'connections')).connections.at(-1).name;
+  const add = async () => {
+    const c = await api(u.token, 'POST', 'connections', { name: 'New link', access: 'read' });
+    return { ...u, conn: c.connection, ai: c.token };
+  };
+  const a = await add();
+  assert.equal(await name(), 'New link');
+  await signIn(a, { pair: 'WRONG' });
+  assert.equal(await name(), 'New link', 'not before the owner approved it');
+  await signIn(a);
+  assert.equal(await name(), 'Test <b>AI</b>');
+  const b = await add();
+  await connect(b.conn.link, b.ai);
+  assert.equal(await name(), 'test-client');
+});
+
 /* ----- Sync ----- */
 
 test('notes go both ways, including edits, new notes and archiving', async () => {

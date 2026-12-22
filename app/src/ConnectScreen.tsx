@@ -7,13 +7,6 @@ import { CLOUD_URL } from './config';
 import * as I from './icons';
 import { C } from './theme';
 
-const APPS = ['ChatGPT', 'Claude', 'Gemini', 'Other'];
-const HOW: Record<string, string> = {
-  ChatGPT: 'In ChatGPT on the web, add a custom connector (this can need developer mode and a paid plan). Paste the link and choose OAuth.',
-  Claude: 'In Claude, open Settings, Connectors, Add custom connector, and paste the link.',
-  Gemini: 'Works with Gemini CLI and other Gemini apps that accept MCP servers. Add the link as an HTTP server, then sign in or use the bearer token.',
-  Other: 'Add the link as a remote (Streamable HTTP) MCP server. Sign in, or send the bearer token in the Authorization header.',
-};
 const DID: Record<string, string> = {
   search: 'Searched',
   fetch: 'Read',
@@ -40,7 +33,6 @@ export function ConnectScreen() {
   const [list, setList] = useState<Connection[]>([]);
   const [log, setLog] = useState<Activity[]>([]);
   const [status, setStatus] = useState(cloud.getStatus());
-  const [app, setApp] = useState(APPS[0]);
   const [access, setAccess] = useState<Access>('read');
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState('');
@@ -94,10 +86,10 @@ export function ConnectScreen() {
   return (
     <ScrollView style={s.fill} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
       <Text style={s.h1}>Connect AI</Text>
-      <Text style={s.p}>Let ChatGPT, Claude or another AI app use your notes. Each app gets its own link, and you can cut it off at any time.</Text>
+      <Text style={s.p}>Let an AI use your notes. The link works in ChatGPT, Claude, Gemini CLI and any other app that takes MCP servers.</Text>
       {!on && (
         <Text style={s.p}>
-          Your notes get copied to a private cloud vault made just for this phone, and stay in sync with it. No account needed. AI apps you connect can
+          Your notes get copied to a private cloud vault made just for this phone, and stay in sync with it. No account needed. An AI you connect can
           read all of them.
         </Text>
       )}
@@ -107,14 +99,12 @@ export function ConnectScreen() {
         </Text>
       )}
 
+      {list.map((c) => (
+        <ConnectionCard key={c.id} c={c} busy={busy} act={act} />
+      ))}
+
       <View style={s.card}>
-        <Text style={s.label}>AI APP</Text>
-        <View style={s.row}>
-          {APPS.map((a) => (
-            <Chip key={a} text={a} on={app === a} onPress={() => setApp(a)} />
-          ))}
-        </View>
-        <Text style={s.label}>IT CAN</Text>
+        <Text style={s.label}>THE AI CAN</Text>
         <AccessPicker value={access} onChange={setAccess} />
         {!on && !CLOUD_URL && (
           <>
@@ -134,17 +124,13 @@ export function ConnectScreen() {
         )}
         <Button
           icon={I.Link}
-          text="Generate MCP Link"
-          bright
+          text={list.length ? 'Generate another link' : 'Generate MCP Link'}
+          bright={!list.length}
           busy={busy === 'new'}
           disabled={!!busy || (!on && !CLOUD_URL && !address.trim())}
-          onPress={() => act('new', () => cloud.generateLink(app, access, address))}
+          onPress={() => act('new', () => cloud.generateLink(access, address))}
         />
       </View>
-
-      {list.map((c) => (
-        <ConnectionCard key={c.id} c={c} busy={busy} act={act} />
-      ))}
 
       {on && (
         <>
@@ -245,7 +231,7 @@ function ConnectionCard({ c, busy, act }: { c: Connection; busy: string; act: (w
         {c.link}
       </Text>
       <Button icon={I.Copy} text={copied === 'link' ? 'Copied' : 'Copy Link'} bright onPress={() => copy('link', c.link)} />
-      <Text style={s.p}>{HOW[c.name] ?? HOW.Other} When a sign-in page opens, type a code from here.</Text>
+      <Text style={s.p}>Paste the link in your AI app as a custom connector or MCP server. When a sign-in page opens, type a code from here.</Text>
       {code ? (
         <View>
           <Text style={s.code} selectable accessibilityLabel={`Sign-in code ${code.code}`}>

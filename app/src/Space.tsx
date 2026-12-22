@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
+import React, { memo } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
+import { Clock, PER_MS } from './motion';
 
 // Drawn from particles by scripts/make_galaxy.py: the galaxy from a loose cloud to a finished spiral.
 const STAGES = [
@@ -10,72 +11,59 @@ const STAGES = [
   require('../assets/galaxy/galaxy4.png'),
 ];
 const STARS = require('../assets/galaxy/stars.png');
+const DRIFT = 300000; // ms for the stars behind the galaxy to go around once
 
 /** How the galaxy's disc leans: turned by TILT radians after its height is squashed. */
 export const TILT = (-68 * Math.PI) / 180;
 export const SQUASH = 0.5;
 
-type Props = {
-  width: number;
-  height: number;
-  x: number;
-  y: number;
-  zoom: number;
-  radius: number;
-  /** Rotation in radians, shared with the notes so both turn together. */
-  angle: number;
-  /** 0: just forming, 1: finished. */
-  formed: number;
-};
-
-/** The Milky Way centred on (x, y), in front of a slowly drifting starfield. */
-export function Space({ width, height, x, y, zoom, radius, angle, formed }: Props) {
-  const drift = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(drift, { toValue: 1, duration: 300000, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [drift]);
-  const D = radius * 2;
-  const sky = Math.hypot(width, height); // big enough to cover the corners while it turns
-  const at = Math.min(Math.max(formed, 0), 1) * (STAGES.length - 1);
-  const stage = Math.floor(at);
-
+/** A slowly drifting starfield that fills the screen. */
+export const Sky = memo(function Sky({ width, height, clock }: { width: number; height: number; clock: Clock }) {
+  const size = Math.hypot(width, height); // big enough to cover the corners while it turns
+  const rotate = clock.every(DRIFT).interpolate({ inputRange: [0, DRIFT * PER_MS], outputRange: ['0deg', '360deg'] });
   return (
-    <View style={[StyleSheet.absoluteFill, s.clip]} pointerEvents="none">
-      <Animated.Image
-        source={STARS}
-        resizeMode="cover"
-        style={{
-          position: 'absolute',
-          left: (width - sky) / 2,
-          top: (height - sky) / 2,
-          width: sky,
-          height: sky,
-          transform: [{ rotate: drift.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
-        }}
-      />
-      <View style={{ position: 'absolute', left: x, top: y, width: 0, height: 0, transform: [{ scale: zoom }] }}>
-        <View
-          style={{ position: 'absolute', left: -radius, top: -radius, width: D, height: D, transform: [{ rotate: `${TILT}rad` }, { scaleY: SQUASH }] }}
-        >
-          {/* Fade between the two nearest stages */}
-          {[stage, stage + 1].map((i) => {
-            const opacity = 1 - Math.abs(at - i);
-            return STAGES[i] && opacity > 0 ? (
-              <Image
-                key={i}
-                source={STAGES[i]}
-                style={{ position: 'absolute', width: D, height: D, opacity, transform: [{ rotate: `${angle}rad` }] }}
-              />
-            ) : null;
-          })}
-        </View>
-      </View>
+    <Animated.Image
+      source={STARS}
+      resizeMode="cover"
+      style={{ position: 'absolute', left: (width - size) / 2, top: (height - size) / 2, width: size, height: size, transform: [{ rotate }] }}
+    />
+  );
+});
+
+type Rotation = Animated.AnimatedInterpolation<string>;
+
+/** The galaxy's tilted, turning disc, centred on its parent's top left corner. Children are drawn on the disc. */
+export function Disc({ radius, rotate, children }: { radius: number; rotate: Rotation; children: React.ReactNode }) {
+  const size = radius * 2;
+  return (
+    <View
+      style={{
+        position: 'absolute',
+        left: -radius,
+        top: -radius,
+        width: size,
+        height: size,
+        transform: [{ rotate: `${TILT}rad` }, { scaleY: SQUASH }],
+      }}
+    >
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate }] }]}>{children}</Animated.View>
     </View>
   );
 }
 
-const s = StyleSheet.create({ clip: { overflow: 'hidden' } });
+/** The Milky Way. `formed`: 0 is just forming, 1 is finished. */
+export const MilkyWay = memo(function MilkyWay({ radius, rotate, formed }: { radius: number; rotate: Rotation; formed: number }) {
+  const at = Math.min(Math.max(formed, 0), 1) * (STAGES.length - 1);
+  const stage = Math.floor(at);
+  return (
+    <Disc radius={radius} rotate={rotate}>
+      {/* Fade between the two nearest stages */}
+      {[stage, stage + 1].map((i) => {
+        const opacity = 1 - Math.abs(at - i);
+        return STAGES[i] && opacity > 0 ? (
+          <Animated.Image key={i} source={STAGES[i]} style={{ position: 'absolute', width: radius * 2, height: radius * 2, opacity }} />
+        ) : null;
+      })}
+    </Disc>
+  );
+});

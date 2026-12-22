@@ -47,6 +47,16 @@ export function fingerprint(s: string) {
   return `${s.length}-${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
 }
 
+const seen = new Map<string, { text: string; hash: string }>();
+/** Remembers each note's fingerprint, so a sync only works on notes that changed. */
+function hashOf(path: string, text: string) {
+  const old = seen.get(path);
+  if (old?.text === text) return old.hash;
+  const hash = fingerprint(text);
+  seen.set(path, { text, hash });
+  return hash;
+}
+
 /** Runs one full sync. `state` is updated in place; `save` is called whenever it is safe to store it. */
 export async function syncOnce(
   state: SyncState,
@@ -59,7 +69,7 @@ export async function syncOnce(
   const settled = new Set<string>(); // not to be sent again in this run
   let cursor = state.cursor;
   let skipped = Infinity; // lowest revision left out because its note is open
-  const record = (path: string, rev: number, text: string) => (state.files[path] = { rev, hash: fingerprint(text) });
+  const record = (path: string, rev: number, text: string) => (state.files[path] = { rev, hash: hashOf(path, text) });
   const localPath = (path: string) => {
     if (disk.read(path) !== null) return path;
     const low = path.toLowerCase();
@@ -82,7 +92,7 @@ export async function syncOnce(
       skipped = Math.min(skipped, r.rev);
       return;
     }
-    const changedHere = mine === null ? !!known : !known || known.hash !== fingerprint(mine);
+    const changedHere = mine === null ? !!known : !known || known.hash !== hashOf(key, mine);
     // Changed on both sides: leave it; sending ours makes the cloud report the conflict.
     if (changedHere && !(first && mine !== null && disk.untouched(at!, mine))) return;
     if (at !== null && (r.text === null || at !== r.path)) {
@@ -160,7 +170,7 @@ export async function syncOnce(
       .map((path) => ({ path, text: null, base: state.files[path].rev }));
     for (const n of notes) {
       const known = state.files[n.path];
-      if (!settled.has(n.path) && known?.hash !== fingerprint(n.text)) todo.push({ path: n.path, text: n.text, base: known?.rev ?? 0 });
+      if (!settled.has(n.path) && known?.hash !== hashOf(n.path, n.text)) todo.push({ path: n.path, text: n.text, base: known?.rev ?? 0 });
     }
     if (!todo.length) break;
     let chars = 0;
